@@ -15,6 +15,7 @@ public sealed class Settings
     public bool RememberSecret { get; set; } = true;
     public string ProtectedSecret { get; set; } = "";
     public bool Reconnect { get; set; } = true;
+    public bool Standalone { get; set; }
     public bool EnableUdp { get; set; } = true;
     public string Rules { get; set; } = "# 每行填写一个域名、IP 或网段";
     public string TestUrl { get; set; } = "https://example.com/";
@@ -49,7 +50,11 @@ public sealed class Settings
             var legacy = Path.Combine(LegacyFolder, "settings.json");
             if (File.Exists(legacy)) File.Copy(legacy, path, false);
         }
-        if (!File.Exists(path)) return new();
+        if (!File.Exists(path)) return new()
+        {
+            Standalone = SettingsLocation.SameFolder(ClashRuleFile.Folder, ClashRuleFile.DefaultFolder)
+                && !Directory.Exists(Path.GetDirectoryName(ClashRuleFile.DefaultFolder))
+        };
         return Deserialize(File.ReadAllText(path));
     }
 

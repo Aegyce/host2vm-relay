@@ -34,23 +34,33 @@ public sealed partial class MainForm
         quickDisconnect.Enabled = false;
         quickDisconnect.Click += async (_, _) => await Stop();
         UiLayout.Add(body, UiLayout.Actions(quickConnect, quickDisconnect));
+        overviewTitle.Margin = UiTheme.Spacing(0, 0, 0, 14);
         connectionLoad.Margin = UiTheme.Spacing(0, 16, 0, 0);
         connectionLoad.Visible = false;
         UiLayout.Add(body, connectionLoad);
         hero.Controls.Add(body, 1, 0);
         UiLayout.Add(page, hero);
-        UiLayout.Add(page, UiLayout.Heading("中继设置", 16));
-        AddShortcut(ConnectionPage, "虚拟机连接", hostSummary, "管理连接");
-        AddShortcut(RulesPage, "转发规则", rulesSummary, "编辑规则");
-        AddShortcut(ClashPage, "Clash 接入", UiLayout.Help("生成扩展脚本，配置 TUN 或检测路由。"), "接入与检测");
-        AddShortcut(SettingsPage, "定时连接", scheduleOverview, "设置时段");
+        var integration = settings.Standalone
+            ? Shortcut(ClashPage, "独立分流", tunnelStatus, "组件与检测")
+            : Shortcut(ClashPage, "Clash 接入", UiLayout.Help("生成脚本，检查分流是否生效。"), "接入与检测");
+        UiLayout.Add(page, UiLayout.Pair(
+            Shortcut(ConnectionPage, "虚拟机", hostSummary, "管理连接"),
+            Shortcut(RulesPage, "转发规则", rulesSummary, "编辑规则")));
+        UiLayout.Add(page, UiLayout.Pair(integration,
+            Shortcut(SettingsPage, "定时连接", scheduleOverview, "设置时段")));
 
-        void AddShortcut(int index, string title, Label summary, string caption)
+        Control Shortcut(int index, string title, Label summary, string caption)
         {
-            var button = UiLayout.Button(caption, 136);
+            var button = UiLayout.Button(caption, 112);
             button.Name = "shortcut-" + index;
             button.Click += (_, _) => SelectPage(index);
-            UiLayout.Add(page, UiLayout.Row(title, summary, button, PageGlyphs[index]));
+            var card = new CardPanel { AccessibleName = title };
+            var heading = UiLayout.Heading(title, 15);
+            var line = UiLayout.Tools(heading, button);
+            line.Margin = UiTheme.Spacing(0, 0, 0, 12);
+            UiLayout.Add(card, line);
+            UiLayout.Add(card, summary);
+            return card;
         }
     }
     private bool NeedsConfiguration => !System.Net.IPAddress.TryParse(host.Text.Trim(), out _)
@@ -67,6 +77,7 @@ public sealed partial class MainForm
         {
             overviewTitle.Text = configure ? "连接你的虚拟机" : "虚拟机尚未连接";
             overviewDetail.Text = configure ? "先填写 SSH 登录信息，再选择需要经过虚拟机的域名和 IP。"
+                : settings.Standalone ? "独立分流 · 连接后，应用无需设置代理，命中的目标自动经虚拟机访问。"
                 : "连接后，匹配转发规则的流量会优先经虚拟机访问。";
         }
     }

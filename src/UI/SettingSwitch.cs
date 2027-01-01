@@ -18,7 +18,7 @@ internal sealed class SettingSwitch : CheckBox
     {
         if (SystemInformation.HighContrast) return base.GetPreferredSize(proposedSize);
         var label = TextRenderer.MeasureText(Text + "开", Font);
-        return new Size(label.Width + UiTheme.Px(this, 90), Math.Max(label.Height + 6, UiTheme.Px(this, 36)));
+        return new Size(label.Width + UiTheme.Px(this, 90), Math.Max(label.Height + 6, UiTheme.Px(this, 42)));
     }
 
     protected override void OnPaint(PaintEventArgs e)

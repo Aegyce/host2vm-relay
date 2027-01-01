@@ -48,6 +48,8 @@ internal sealed class RelayCoreProcess : IDisposable
             StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = directory
         };
         var process = Process.Start(info) ?? throw new IOException("无法启动转发内核。");
+        // The worker's 65,536-byte frame limit includes exactly one LF.
+        process.StandardInput.NewLine = "\n";
         var core = new RelayCoreProcess(process);
         _ = Task.Run(() => core.ReadAsync(trust));
         _ = Task.Run(async () =>

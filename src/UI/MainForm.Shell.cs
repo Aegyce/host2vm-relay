@@ -13,7 +13,7 @@ public sealed partial class MainForm
     private bool CompactNavigation => ClientSize.Width < UiTheme.Px(this, 1030) && !SystemInformation.HighContrast;
     private const int OverviewPage = 0, ConnectionPage = 1, RulesPage = 2, ClashPage = 3,
         LogPage = 4, SettingsPage = 5, AboutPageIndex = 6;
-    private static readonly string[] PageTitles = { "概览", "虚拟机配置", "转发规则", "Clash 接入", "运行日志", "设置", "关于" };
+    private readonly string[] PageTitles = { "概览", "虚拟机配置", "转发规则", "Clash 接入", "运行日志", "设置", "关于" };
     private static readonly string[] PageGlyphs = { "\uE80F", "\uE968", "\uE8FD", "\uE774", "\uE9D9", "\uE713", "\uE946" };
 
     private void BuildShell()
@@ -22,17 +22,26 @@ public sealed partial class MainForm
         shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.Units(222)));
         shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shellBody.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty,
+        sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = Padding.Empty,
             Padding = UiTheme.Spacing(7, 24, 7, 24), BackColor = UiTheme.Sidebar };
         sidebar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, Margin = Padding.Empty, BackColor = UiTheme.Sidebar };
         sidebar.Controls.Add(new SlimScrollHost(navigation), 0, 0);
-        state.Margin = UiTheme.Spacing(30, 12, 10, 20);
-        sidebar.Controls.Add(state, 0, 1);
+        modeButton.Name = "switchMode";
+        modeButton.AccessibleName = $"当前为{ModeName}，切换模式";
+        modeButton.Dock = DockStyle.Fill;
+        modeButton.Margin = UiTheme.Spacing(4, 10, 4, 12);
+        modeButton.Padding = UiTheme.Spacing(4, 8, 4, 8);
+        modeButton.Click += (_, _) => SwitchMode();
+        connectionTip.SetToolTip(modeButton, $"当前为{ModeName}。断开连接后可切换到{(settings.Standalone ? "Clash 分流" : "独立分流")}。");
+        sidebar.Controls.Add(modeButton, 0, 1);
+        state.Margin = UiTheme.Spacing(26, 6, 10, 14);
+        sidebar.Controls.Add(state, 0, 2);
         for (int i = 0; i < PageTitles.Length; i++)
         {
             var button = new NavigationButton { PageIndex = i, Text = PageTitles[i], Glyph = PageGlyphs[i],
@@ -43,7 +52,7 @@ public sealed partial class MainForm
             if (i == AboutPageIndex)
             {
                 aboutButton = button;
-                sidebar.Controls.Add(button, 0, 2);
+                sidebar.Controls.Add(button, 0, 3);
             }
             else navigation.Controls.Add(button);
         }
@@ -64,7 +73,7 @@ public sealed partial class MainForm
         shellBody.Controls.Add(sidebar, 0, 0);
         shellBody.Controls.Add(contentArea, 1, 0);
         Controls.Add(shellBody);
-        pages.SelectedIndexChanged += (_, _) => RefreshNavigation();
+        pages.Selecting += (_, _) => RefreshNavigation();
         SizeChanged += (_, _) => UpdateShellLayout();
         navigation.ClientSizeChanged += (_, _) => FitNavigation();
         navigation.Parent!.ClientSizeChanged += (_, _) => FitNavigation();
@@ -109,6 +118,7 @@ public sealed partial class MainForm
             shellBody.ColumnStyles[0].Width = UiTheme.Px(this, SidebarWidth);
             bool compact = CompactNavigation;
             state.Visible = !compact;
+            modeButton.Text = compact ? (settings.Standalone ? "独立" : "Clash") + "\n切换" : ModeName + "  ·  切换";
             foreach (var button in navigationButtons)
             {
                 button.Compact = compact;
@@ -117,7 +127,7 @@ public sealed partial class MainForm
                 button.Margin = new Padding(0, 0, 0, UiTheme.Px(this, 5));
             }
             FitNavigation();
-            contentArea.Padding = new Padding(UiTheme.Px(this, 20), UiTheme.Px(this, 18), UiTheme.Px(this, 22), UiTheme.Px(this, 14));
+            contentArea.Padding = new Padding(UiTheme.Px(this, 28), UiTheme.Px(this, 24), UiTheme.Px(this, 20), UiTheme.Px(this, 20));
         }
         finally { changingShell = false; }
     }

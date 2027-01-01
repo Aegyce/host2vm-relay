@@ -25,6 +25,7 @@ internal static class ScheduleChecks
         check(Active("2026-09-30 22:00") && Active("2026-10-01 01:59:59") && !Active("2026-10-01 02:00") && !Active("2026-10-01 22:00"),
             "overnight window retains its workday start date across a holiday boundary");
         check(Active("2027-01-01 01:00") && !Active("2027-01-01 22:00"), "overnight schedule retains supported start year across New Year");
+        check(!schedule.Evaluate(DateTime.MinValue).Active, "earliest representable date cannot borrow a nonexistent previous day");
         var activation = new ScheduleActivation();
         var evening = schedule.Evaluate(new(2026, 9, 30, 22, 0, 0));
         var morning = schedule.Evaluate(new(2026, 10, 1, 1, 0, 0));

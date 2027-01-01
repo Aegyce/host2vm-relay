@@ -32,10 +32,9 @@ public sealed partial class MainForm
         footer.Controls.Add(connect, 2, 0);
         var page = PageContent("虚拟机配置", footer);
         host.PlaceholderText = "例如 192.168.229.10"; user.PlaceholderText = "虚拟机登录用户名";
-        auth.Items.AddRange(new object[] { "密码登录", "私钥登录" }); secret.UseSystemPasswordChar = true;
-        var secretTitle = UiLayout.Help("密码");
-        var secretHint = UiLayout.Help("");
-        var passwordField = UiLayout.Row("密码", secretHint, new EntryFrame(secret), input: true, titleLabel: secretTitle);
+        secret.UseSystemPasswordChar = true;
+        var passwordField = UiLayout.Field("密码", secret);
+        var secretTitle = passwordField.Controls.OfType<Label>().Single();
         var keys = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
         keys.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); keys.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         keys.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -48,24 +47,22 @@ public sealed partial class MainForm
             if (dialog.ShowDialog(this) == DialogResult.OK) keyPath.Text = dialog.FileName;
         };
         keys.Controls.Add(keyFrame, 0, 0); keys.Controls.Add(browse, 1, 0); keyControls = keys;
-        var keyField = UiLayout.Row("私钥文件", UiLayout.Help("选择本机上的 SSH 私钥"), keys, input: true);
-        auth.SelectedIndexChanged += (_, _) =>
+        var keyField = UiLayout.Field("私钥文件", keys, frame: false);
+        void UpdateAuthentication()
         {
             keyField.Visible = auth.SelectedIndex == 1; keys.Enabled = auth.SelectedIndex == 1 && !busy && session?.IsConnected != true;
             secretTitle.Text = secret.AccessibleName = passwordField.AccessibleName = auth.SelectedIndex == 1 ? "私钥口令" : "密码";
-            secretHint.Text = auth.SelectedIndex == 1 ? "私钥未加密时可留空" : "使用虚拟机账户的登录密码";
-        };
-        UiLayout.Add(page, UiLayout.InputRow("虚拟机地址", "IPv4 或 IPv6 地址", host));
-        UiLayout.Add(page, UiLayout.InputRow("登录用户", "虚拟机上的 SSH 用户名", user));
-        UiLayout.Add(page, UiLayout.InputRow("SSH 端口", "默认端口为 22", port));
-        UiLayout.Add(page, UiLayout.InputRow("认证方式", "使用密码或 SSH 私钥", auth));
-        UiLayout.Add(page, keyField);
-        UiLayout.Add(page, passwordField);
-        var tunnelHeading = UiLayout.Heading("隧道偏好", 16);
-        tunnelHeading.Margin = UiTheme.Spacing(0, 22, 0, 14);
-        UiLayout.Add(page, tunnelHeading);
-        UiLayout.Add(page, UiLayout.InputRow("本机 SOCKS5 端口", "Clash 通过此端口接入中继", socksPort));
-        UiLayout.Add(page, UiLayout.Card("连接选项", "已保存的凭据仅当前 Windows 用户可解密。", remember, retry, enableUdp));
+            secret.PlaceholderText = auth.SelectedIndex == 1 ? "私钥未加密时可留空" : "虚拟机账户的登录密码";
+        }
+        auth.SelectedIndexChanged += (_, _) => UpdateAuthentication();
+        UpdateAuthentication();
+        UiLayout.Add(page, UiLayout.Card("SSH 登录", "填写 Windows 能访问的虚拟机 IPv4 或 IPv6 地址。",
+            UiLayout.Pair(UiLayout.Field("虚拟机地址", host), UiLayout.Field("SSH 端口", port), 65),
+            UiLayout.Pair(UiLayout.Field("登录用户", user), UiLayout.Field("认证方式", auth, frame: false), 65),
+            keyField, passwordField, remember, UiLayout.Help("保存的凭据仅当前 Windows 用户可解密。")));
+        UiLayout.Add(page, UiLayout.Card("转发选项", "",
+            UiLayout.Field("本机 SOCKS5 端口", socksPort, settings.Standalone ? "独立分流组件使用此端口。" : "Clash 通过此端口连接中继。"),
+            retry, enableUdp));
         var copyExecutionCommand = UiLayout.Button("复制关闭命令", 170);
         var executionFeedback = UiLayout.Help(VmExecutionGuide.Recovery);
         copyExecutionCommand.Click += (_, _) =>
@@ -88,6 +85,7 @@ public sealed partial class MainForm
         var quickCopy = UiLayout.Primary("生成并复制", 150); var mergeScript = UiLayout.Button("合并已有脚本", 170);
         mergeScript.Name = "openScriptWorkspace";
         var scriptFeedback = UiLayout.Help("");
+        scriptFeedback.Visible = false;
         quickCopy.Click += (_, _) =>
         {
             try
@@ -95,6 +93,7 @@ public sealed partial class MainForm
                 Clipboard.SetText(GenerateScript(null));
                 quickCopy.ShowFeedback("✓ 已生成并复制");
                 scriptFeedback.Text = ClashActivationGuide.Copied;
+                scriptFeedback.Visible = true;
             }
             catch (Exception ex) { Error(ex); }
         };
@@ -113,9 +112,9 @@ public sealed partial class MainForm
             }
             page.Hide(); workspace.Show(); workspace.BringToFront();
         };
-        UiLayout.Add(page, UiLayout.Card("01  生成扩展脚本", "没有自定义脚本时直接生成；也可粘贴旧版完整脚本，只更新托管区并保留自定义逻辑。将完整结果粘贴到当前订阅的“编辑扩展脚本”，保存并应用。", UiLayout.Actions(quickCopy, mergeScript), scriptFeedback));
-        UiLayout.Add(page, UiLayout.Card("使脚本生效", ClashActivationGuide.Steps));
-        UiLayout.Add(page, BuildClashRuleStatus());
+        UiLayout.Add(page, UiLayout.Card("01   生成并应用脚本", "已有扩展脚本时，选择“合并已有脚本”保留自定义内容。",
+            UiLayout.Actions(quickCopy, mergeScript), scriptFeedback,
+            UiLayout.Help("使脚本生效 · 在 Clash 当前订阅的扩展脚本中粘贴完整结果，保存并重新应用配置。")));
         var tunDetails = UiLayout.Stack(); tunDetails.Name = "tunInstructions";
         UiLayout.Add(tunDetails, UiLayout.Help("模式：规则模式\n虚拟网卡：开启 TUN 与自动路由\nDNS 劫持：any:53、tcp://any:53\n路由排除：虚拟机 IPv4/32，或 IPv6/128"));
         UiLayout.Add(tunDetails, UiLayout.Help("不要排除需要转发的目标 IP。TUN 界面字段由 Clash 管理，扩展脚本不会覆盖这些字段。Fake-IP 规则需要支持 fake-ip-filter-mode: rule 的 Mihomo 内核。"));
@@ -136,8 +135,6 @@ public sealed partial class MainForm
         };
         UiLayout.Add(page, UiLayout.Card("02  配置虚拟网卡", "在 Clash 设置界面完成 TUN、DNS 劫持和虚拟机路由排除。", UiLayout.Actions(toggle, copyExclusion), routeFeedback, tunDetails));
         tunDetails.Visible = false;
-        UiLayout.Add(page, BuildVmwareNetworkHelp());
-        UiLayout.Add(page, BuildDnsExceptionHelp());
         var testUrl = new TextBox { Text = settings.TestUrl, Name = "testUrl" };
         var test = UiLayout.Button("测试 SOCKS5 连通性", 220);
         var testResult = UiLayout.Help("连接隧道后测试。此操作不验证 TUN 是否接管 DNS。"); testResult.Name = "testResult";
@@ -191,6 +188,9 @@ public sealed partial class MainForm
         };
         UiLayout.Add(page, UiLayout.Card("03  验证连接", "路由检测通过 Clash 发起一次无登录信息的 TCP 请求，并读取对应连接记录。SOCKS5 测试仅验证虚拟机通道。",
             UiLayout.Field("测试网址", testUrl), UiLayout.Actions(diagnose, cancelDiagnostic), diagnosticResult, UiLayout.Actions(test), testResult));
+        UiLayout.Add(page, BuildClashRuleStatus());
+        UiLayout.Add(page, BuildVmwareNetworkHelp());
+        UiLayout.Add(page, BuildDnsExceptionHelp());
         UiLayout.Add(page, UiLayout.Help("UDP 保持原域名、IP 和端口；支持 Linux x64 / ARM64，连接时自动准备转发组件。单播数据报经 SSH 封装，不支持广播/组播；Chrome 自定义安全 DNS 可能绕过分流。"));
     }
     private string GenerateScript(string? existing)

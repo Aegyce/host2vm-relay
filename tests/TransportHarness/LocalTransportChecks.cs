@@ -22,6 +22,12 @@ internal static class LocalTransportChecks
         }
         try
         {
+            foreach (byte value in new byte[] { 0, 32, 33, 65, 126, 127, 128, 255 })
+            {
+                byte[] domain = { 0, 0, 0, 3, 1, value, 0, 53 };
+                Check(RelaySocksServer.ValidDatagram(domain, out int addressLength) == (value is >= 33 and <= 126)
+                    && (addressLength == 0 || addressLength == 5), $"UDP domain byte {value} agrees with agent");
+            }
             await ConcurrencyChecks.RunAsync(Check, token);
             await LoadChecks.RunAsync(Check, token, RelaySocksServer.DefaultTransfers);
             await LoadChecks.RunAsync(Check, token);
@@ -69,7 +75,7 @@ internal static class LocalTransportChecks
                 Check(reply[1] == 0 && reply[3] == 1, "native UDP ASSOCIATE succeeds");
                 var destination = new IPEndPoint(IPAddress.Loopback, BinaryPrimitives.ReadUInt16BigEndian(reply.AsSpan(8)));
                 int echoPort = ((IPEndPoint)echo.Client.LocalEndPoint!).Port;
-                foreach (var payload in new[] { Array.Empty<byte>(), RandomNumberGenerator.GetBytes(1200) })
+                foreach (var payload in new[] { Array.Empty<byte>(), RandomNumberGenerator.GetBytes(1200), RandomNumberGenerator.GetBytes(60000), new byte[] { 7 } })
                 {
                     byte[] datagram = new byte[10 + payload.Length];
                     datagram[3] = 1; datagram[4] = 127; datagram[7] = 1;

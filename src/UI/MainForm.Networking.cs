@@ -30,6 +30,16 @@ public sealed partial class MainForm
     private async Task Connect(bool automatic = false)
     {
         if (busy || polling) return;
+        if (settings.Standalone && (!File.Exists(TunnelEngine.PathName) || !TunnelEngine.IsAdmin || installingEngine))
+        {
+            string reason = installingEngine ? "正在准备独立分流组件。" : !File.Exists(TunnelEngine.PathName)
+                ? "请先下载独立分流组件。" : "请以管理员身份重新启动以启用虚拟网卡。";
+            if (!automatic) SelectPage(ClashPage);
+            TunnelState(reason);
+            feed.Text = reason;
+            if (automatic && !wanted) Log("WARNING 定时连接未启动。" + reason);
+            return;
+        }
         if (!PrepareScheduledConnection(automatic)) return;
         try { SaveConnection(); }
         catch (Exception ex) { wanted = manualScheduleOverride = false; UpdateScheduleStatus(EvaluateSchedule()); connectionFailureReason = ex.Message; PresentPath(ex.Message); Error(ex); return; }
@@ -86,7 +96,8 @@ public sealed partial class MainForm
             }
             session = connected;
             connected.StartMonitoring(retry.Checked);
-            ApplyRouteFiles();
+            await SynchronizeRouteAsync(connected, attempt.Token);
+            if (IsDisposed || !ReferenceEquals(connected, session)) return;
             PresentPath();
             Log((settings.EnableUdp && !connected.Health.Udp ? "TCP 中继已连接，UDP 连接失败：" : "中继已连接：") +
                 "127.0.0.1:" + settings.SocksPort + " → " + endpoint);
@@ -124,10 +135,11 @@ public sealed partial class MainForm
         CheckCalendarUpdate();
         if (await ApplyScheduleAsync()) return;
         if (busy || polling || !wanted) return;
-        if (session?.IsConnected != true)
+        var active = session;
+        polling = true;
+        try
         {
-            polling = true;
-            try
+            if (active?.IsConnected != true)
             {
                 TryPublishRules();
                 PresentPath("虚拟机不可用");
@@ -135,43 +147,50 @@ public sealed partial class MainForm
                 if (IsDisposed || !wanted) return;
                 SetConnectionControls(false);
             }
-            finally { polling = false; }
-            if (wanted && retry.Checked && DateTime.UtcNow >= nextRetry) await Connect(true);
-            return;
-        }
-        polling = true;
-        var active = session;
-        try
-        {
-            // Transport health is maintained by the session's background loop.
-            // UI paint/log delays must never expire a live forwarding lease.
-            active.SetAutomaticRecovery(retry.Checked);
-            bool alive = active.IsConnected;
-            // Disconnect or form closure invalidates all in-flight state publications.
-            if (!ReferenceEquals(session, active) || !wanted || IsDisposed) return;
-            if (!alive)
+            else
             {
-                await Cleanup();
-                if (IsDisposed || !wanted) return;
-                TryPublishRules();
-                PresentPath("SSH 健康检查失败");
-                SetConnectionControls(false);
+                // Session health is probed off the UI thread.
+                active.SetAutomaticRecovery(retry.Checked);
+                await SynchronizeRouteAsync(active, formLifetime.Token);
+                if (IsDisposed || !ReferenceEquals(active, session)) return;
+                PresentPath();
                 return;
             }
-            ApplyRouteFiles();
-            PresentPath();
         }
         catch (Exception ex)
         {
             if (!ReferenceEquals(session, active) || IsDisposed) return;
+            if (settings.Standalone)
+            {
+                await Cleanup();
+                if (IsDisposed) return;
+                nextRetry = DateTime.UtcNow.AddSeconds(settings.ReconnectDelaySeconds);
+                SetConnectionControls(false);
+                PresentPath(ex.Message);
+                Log("WARNING 独立分流失败，已断开并撤销接管。" + ex.Message);
+                return;
+            }
             TryPublishRules();
             feed.Text = "规则同步失败，未确认切换；请查看运行日志。";
             Log("WARNING 状态同步失败：" + ex.Message);
+            return;
         }
         finally { polling = false; }
+        if (wanted && retry.Checked && DateTime.UtcNow >= nextRetry) await Connect(true);
     }
+    private async Task SynchronizeRouteAsync(RelaySession current, CancellationToken token)
+    {
+        if (!settings.Standalone) { ApplyRouteFiles(); return; }
+        var health = current.Health;
+        await standalone.ApplyAsync(settings, health, token);
+        if (IsDisposed || !ReferenceEquals(session, current)) return;
+        TunnelState(!health.Tcp ? "通道不可用，已释放虚拟网卡" : !standalone.Running ? "暂无已保存的规则，未接管流量"
+            : health.Udp && settings.EnableUdp ? "独立分流已启用 · TCP / UDP" : "独立分流已启用 · 仅 TCP");
+    }
+
     private void ApplyRouteFiles()
     {
+        if (settings.Standalone) return;
         // Keep targets stable across disconnects; fallback health controls routing.
         // Profile objects also change for unrelated preferences. Cache by source
         // text so routine health ticks do not parse every domain again on the UI.
@@ -205,7 +224,9 @@ public sealed partial class MainForm
             "tcp-only" => "UDP 连接失败：" + details,
             _ => details
         };
-        ShowConnectionState(presentation.Caption, presentation.Color, feedback, presentation.Details);
+        if (settings.Standalone && health.Tcp)
+            feedback = tunnelStatus.Text + (key == "tcp-only" ? " · " + feedback : "");
+        ShowConnectionState(presentation.Caption, presentation.Color, feedback, settings.Standalone ? feedback : presentation.Details);
         if (lastPath == key) return;
         string message = key switch
         {
@@ -214,6 +235,7 @@ public sealed partial class MainForm
             "both" => "TCP / UDP 中继已恢复，匹配流量优先经过虚拟机。",
             _ => "TCP 中继已连接，UDP 继续使用宿主机原有分流。"
         };
+        if (settings.Standalone) message = health.Tcp ? feedback : "虚拟机不可用，独立分流已停止。";
         bool warning = key is "host" or "tcp-only";
         Log((warning ? "WARNING " : "INFO ") + message + (reason is null ? "" : " 原因：" + reason));
         if (tray.Visible && settings.ShowConnectionNotifications) tray.ShowBalloonTip(4000, "Host2VMRelay", message, warning ? ToolTipIcon.Warning : ToolTipIcon.Info);
@@ -222,6 +244,8 @@ public sealed partial class MainForm
     private Task Cleanup()
     {
         // Detach before yielding: in-flight probes can no longer update this session's UI.
+        standalone.Dispose();
+        if (settings.Standalone) TunnelState("独立分流未运行");
         var previous = session;
         session = null;
         return connectionCleanup.Enqueue(previous, previous?.DisposalCompleted);
@@ -256,7 +280,6 @@ public sealed partial class MainForm
             connectionFailureReason = null;
             ShowConnectionState("● 已断开", UiTheme.Muted, "虚拟机中继已停用，流量使用宿主机原有分流。" + resume);
             connectionLoad.Text = "当前无转发连接。";
-            SetConnectionIcon(ConnectionIconState.Disconnected, "虚拟机已断开");
             Log($"{(manual ? "已主动断开" : "定时时段已结束，已断开")}，清理耗时 {elapsed.Elapsed.TotalSeconds:F1} 秒；{resume}");
         }
         catch (Exception ex) { if (!IsDisposed) Error(ex); }

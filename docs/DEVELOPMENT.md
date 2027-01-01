@@ -1,5 +1,9 @@
 # 开发与测试
 
+[English](DEVELOPMENT.en.md) · [简体中文](DEVELOPMENT.md)
+
+Windows 界面在 `src/UI`，分流模式与外部组件在 `src/Integration`，连接管理与转发在 `src/Networking`。Rust 的 SSH 客户端在 `native/relay-core`，虚拟机上的 UDP 程序在 `native/vm-agent`。
+
 ## 环境
 
 - Windows：.NET 8 SDK、Rust（版本固定在 rust-toolchain.toml）、MSVC C++ 编译工具及 Windows SDK。构建 ARM64 Windows 内核还需要 MSVC ARM64 编译工具。
@@ -83,6 +87,8 @@ Windows 的 x64、x86、ARM64 转发程序与 Linux 辅助程序并行构建，�
 
 详见 architecture/FORWARDING_ENGINE.md。界面仅管理连接意图、主机信任、设置和显示；RelaySession 管理连接资源与恢复；RelayCoreProcess 管理 Rust 子进程及控制管道。UDP 协议仍保持版本 1，历史 Python 组件移入 tests/fixtures 作为对照，不进入产品。
 
-日志入口限制为 1000 条待显示记录，每次 UI 刷新最多 100 条及 16 KiB，丢弃情况会明确提示。网络任务不得同步等待界面日志更新。取消、资源清理与连接准入必须可并发调用，不能持有状态锁等待网络或进程退出。
+实时日志保留最近 1,000 条。仅在日志页可见且窗口未最小化时刷新列表。每日归档独立写入磁盘。取消、资源清理与连接准入必须可并发调用，不能持有状态锁等待网络或进程退出。
+
+[性能与回归测试](PERFORMANCE_AUDIT.md)记录了独立分流、规则查重和并发转发的验证方法。使用其中的测试构建时，设置 `H2VM_TEST_NAVIGATION=1` 可在隔离桌面依次切换七个页面，记录首次与重复切换耗时。不要同时设置 `H2VM_TEST_ENGINE`。
 
 版本更新由 `ReleaseUpdater` 读取正式发布信息并流式下载，`UpdateCache` 管理临时文件。界面负责操作反馈和取消。通过校验的安装包保持只读文件句柄，防止启动前被替换。程序关闭窗口并释放单实例互斥量后启动安装器，失败时重新打开主窗口。缓存清理不递归，也不跟随下载目录内的符号链接。

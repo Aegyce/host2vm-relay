@@ -5,7 +5,7 @@ public sealed partial class MainForm : Form
     private Settings settings;
     private volatile RelaySession? session;
     private readonly BackgroundCleanup connectionCleanup = new();
-    private readonly LogJournal journal = new();
+    private readonly LogJournal journal = new(() => Settings.Folder);
     private readonly System.Windows.Forms.Timer logTimer = new() { Interval = 200 };
     private bool pauseLogDisplay;
     private readonly Label connectionLoad = UiLayout.Help("连接后显示当前转发数量和过载情况。");
@@ -15,7 +15,7 @@ public sealed partial class MainForm : Form
     private readonly SettingSwitch enableUdp = new() { Text = "透明转发 UDP", AutoSize = true };
     private readonly TextBox host = new(), user = new(), secret = new(), keyPath = new(), ruleText = new ScrollEditor();
     private readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535 }, socksPort = new() { Minimum = 1024, Maximum = 65535 };
-    private readonly ComboBox auth = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly RecordFilter auth = new("auth", "认证方式", "密码登录", "私钥登录");
     private Control? keyControls;
     private readonly SettingSwitch remember = new() { Text = "加密保存凭据", AutoSize = true }, retry = new() { Text = "断线后自动重连", AutoSize = true };
     private readonly Button connect = UiLayout.Primary("连接虚拟机", 160), disconnect = UiLayout.Button("断开连接", 120);
@@ -36,8 +36,9 @@ public sealed partial class MainForm : Form
     public MainForm(bool startHidden = false)
     {
         suppressInitialShow = startHidden;
-        Disposed += (_, _) => journal.Dispose();
+        Disposed += (_, _) => { standalone.Dispose(); journal.Dispose(); };
         settings = Settings.Load();
+        if (settings.Standalone) PageTitles[ClashPage] = "独立分流";
         calendar = new(settings.CalendarYears);
         SuspendLayout(); DoubleBuffered = true;
         Text = "Host2VMRelay"; Font = UiLayout.BodyFont(); ForeColor = UiTheme.Ink;
@@ -47,7 +48,9 @@ public sealed partial class MainForm : Form
         state.AccessibleName = "连接状态";
         state.AccessibleRole = AccessibleRole.StatusBar;
         disconnect.Enabled = false; UpdateIcons(96);
-        BuildShell(); BuildOverview(); BuildConnection(); BuildRules(); BuildClash(); BuildLog(); BuildSettings(); BuildAbout(); RefreshNavigation();
+        BuildShell(); BuildOverview(); BuildConnection(); BuildRules();
+        if (settings.Standalone) BuildStandalone(); else BuildClash();
+        BuildLog(); BuildSettings(); BuildAbout(); RefreshNavigation();
         host.Text = settings.Host; port.Value = settings.Port; user.Text = settings.User; socksPort.Value = settings.SocksPort;
         keyPath.Text = settings.KeyPath; auth.SelectedIndex = settings.UseKey ? 1 : 0;
         enableUdp.Checked = settings.EnableUdp;
@@ -87,12 +90,13 @@ public sealed partial class MainForm : Form
         {
             wanted = false; timer.Stop();
             _ = formLifetime.CancelAsync();
-            _ = Cleanup(); TryPublishRules();
+            _ = Cleanup();
+            if (!ReloadMode) TryPublishRules();
             logTimer.Stop(); logTimer.Dispose(); journal.Dispose();
             tray.Dispose(); connectionTip.Dispose(); menu.Dispose(); timer.Dispose(); windowIcon?.Dispose(); trayIcon?.Dispose();
         };
         timer.Tick += async (_, _) => await PollNetworkAsync();
-        Shown += (_, _) => Log("已初始化 Clash 本地规则。先连接虚拟机，再到“Clash 接入”生成完整扩展脚本。");
+        Shown += (_, _) => Log(settings.Standalone ? "独立分流模式 · 连接后按已保存规则接管流量。" : "已初始化 Clash 本地规则。先连接虚拟机，再到“Clash 接入”生成完整扩展脚本。");
         DpiChanged += (_, e) =>
         {
             shellLayoutReady = false;
@@ -104,8 +108,8 @@ public sealed partial class MainForm : Form
                 UiLayout.FitToScreen(this, UiLayout.MinimumWindow); UpdateShellLayout();
             });
         };
-        ResumeLayout(true); timer.Start(); logTimer.Start();
-        if (SettingsLocation.SameFolder(ClashRuleFile.Folder, ClashRuleFile.DefaultFolder))
+        ResumeLayout(true); timer.Start();
+        if (!settings.Standalone && SettingsLocation.SameFolder(ClashRuleFile.Folder, ClashRuleFile.DefaultFolder))
             _ = Task.Run(() => new ClashHealthSync(ClashControlClient.Open,
                 () => session?.Health ?? new RelayHealth(false, false), Log).RunAsync(formLifetime.Token));
     }
@@ -151,10 +155,7 @@ public sealed partial class MainForm : Form
         connectionIconState = next;
         UpdateIcons(DeviceDpi);
     }
-    private void Log(string text)
-    {
-        journal.Add(text);
-    }
+    private void Log(string text) => journal.Add(text);
     private void Error(Exception ex) { Log(ex.Message); feed.Text = "操作失败：" + ex.Message; }
     private void TryPublishRules() { try { ApplyRouteFiles(); } catch (Exception ex) { Log("同步 Clash 本地规则失败：" + ex.Message); } }
 }

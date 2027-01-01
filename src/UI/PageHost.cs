@@ -13,6 +13,30 @@ internal sealed class PageHost : Panel
     public IReadOnlyList<Panel> Pages => pages;
     public int PageCount => pages.Count;
     public event EventHandler? SelectedIndexChanged;
+    public event EventHandler? Selecting;
+
+    // Showing a parent raises visibility changes throughout its subtree. Batch
+    // auto-size calculations from the innermost tables out to the page.
+    private void ShowPage(Panel page)
+    {
+        var tables = new List<TableLayoutPanel>();
+        void Suspend(Control control)
+        {
+            if (control is TableLayoutPanel table) { tables.Add(table); table.SuspendLayout(); }
+            if (!control.HasChildren) return;
+            foreach (Control child in control.Controls) Suspend(child);
+        }
+        try
+        {
+            Suspend(page);
+            page.Bounds = ClientRectangle;
+            page.Show();
+        }
+        finally
+        {
+            for (int i = tables.Count - 1; i >= 0; i--) tables[i].ResumeLayout(true);
+        }
+    }
 
     public PageHost()
     {
@@ -36,22 +60,24 @@ internal sealed class PageHost : Panel
             if (value < 0 || value >= pages.Count) throw new ArgumentOutOfRangeException(nameof(value));
             if (value == selectedIndex) return;
             bool animate = selectedIndex >= 0 && Visible && IsHandleCreated && PageFade.AnimationAllowed;
+            int direction = Math.Sign(value - selectedIndex);
             fade.Stop();
             SuspendLayout();
             try
             {
                 if (selectedIndex >= 0) pages[selectedIndex].Hide();
                 selectedIndex = value;
-                pages[value].Show(); pages[value].BringToFront();
+                // Set the title and footer before sizing the destination.
+                Selecting?.Invoke(this, EventArgs.Empty);
+                ShowPage(pages[value]);
             }
             finally { ResumeLayout(true); }
             SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
-            if (animate) fade.Start(pages[value]);
+            if (animate) fade.Start(pages[value], direction);
         }
     }
 
     internal bool IsTransitioning => fade.IsRunning;
-    internal void EndTransition() => fade.Stop();
 
     protected override void OnVisibleChanged(EventArgs e)
     {

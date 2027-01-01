@@ -76,13 +76,28 @@ internal static class UiLayout
     }
     public static void Add(TableLayoutPanel table, Control control)
     {
-        int row = table.RowCount++; table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        control.Dock = DockStyle.Top; table.Controls.Add(control, 0, row);
+        // Hidden pages are assembled row by row. Defer measuring their growing
+        // subtrees until WinForms creates them at the actual viewport width.
+        table.SuspendLayout();
+        try
+        {
+            int row = table.RowCount++;
+            table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            control.Dock = DockStyle.Top;
+            table.Controls.Add(control, 0, row);
+        }
+        finally { table.ResumeLayout(table.IsHandleCreated); }
     }
     public static CardPanel Card(string title, string description, params Control[] controls)
     {
         var card = new CardPanel { AccessibleName = title, AccessibleRole = AccessibleRole.Grouping };
-        Add(card, Heading(title, 16)); if (description.Length > 0) Add(card, Help(description));
+        Add(card, Heading(title, 16));
+        if (description.Length > 0)
+        {
+            var intro = Help(description);
+            intro.Margin = UiTheme.Spacing(0, 2, 0, 16);
+            Add(card, intro);
+        }
         foreach (var control in controls) Add(card, control);
         return card;
     }
@@ -90,49 +105,6 @@ internal static class UiLayout
     {
         return new Label { Text = glyph, AutoSize = true, Font = new Font("Segoe MDL2 Assets", points * BaseFontPoints / 9F),
             AccessibleRole = AccessibleRole.Graphic, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
-    }
-    public static CardPanel Row(string title, Label detail, Control action, string? glyph = null, bool input = false, Label? titleLabel = null)
-    {
-        var row = new CardPanel { AccessibleName = title, AccessibleRole = AccessibleRole.Grouping,
-            ColumnCount = 3, RowCount = 1, MinimumSize = UiTheme.Size(0, 76), Padding = UiTheme.Spacing(23, 16, 23, 16) };
-        row.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        if (glyph is not null)
-        {
-            var icon = Glyph(glyph, 15);
-            icon.Margin = UiTheme.Spacing(0, 0, 24, 0);
-            row.Controls.Add(icon, 0, 0);
-        }
-        var labels = Stack();
-        labels.Dock = DockStyle.None;
-        labels.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        labels.Margin = UiTheme.Spacing(0, 0, 18, 0);
-        var caption = titleLabel ?? Help(title);
-        caption.Font = TextFont(12);
-        caption.ForeColor = UiTheme.Ink;
-        caption.Margin = Padding.Empty;
-        detail.Margin = UiTheme.Spacing(0, 3, 0, 0);
-        Add(labels, caption);
-        Add(labels, detail);
-        row.Controls.Add(labels, 1, 0);
-        action.Margin = Padding.Empty;
-        action.Dock = DockStyle.None;
-        action.Anchor = AnchorStyles.Right;
-        if (input)
-        {
-            row.ColumnStyles[1].Width = 54;
-            row.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 46);
-            action.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-        }
-        row.Controls.Add(action, 2, 0);
-        return row;
-    }
-    public static CardPanel InputRow(string title, string hint, Control editor)
-    {
-        editor.AccessibleName = title;
-        return Row(title, Help(hint), new EntryFrame(editor), input: true);
     }
     public static TableLayoutPanel Field(string title, Control control, string? hint = null, bool frame = true)
     {
@@ -163,7 +135,7 @@ internal static class UiLayout
         {
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             action.Anchor = AnchorStyles.Right;
-            action.Margin = UiTheme.Spacing(8, 0, 0, 0);
+            action.Margin = UiTheme.Spacing(14, 0, 0, 0);
             bar.Controls.Add(action, bar.Controls.Count, 0);
         }
         return bar;
@@ -189,7 +161,7 @@ internal static class UiLayout
     {
         var heading = Heading(title, 21);
         var bar = Tools(heading, actions);
-        bar.Margin = UiTheme.Spacing(0, 0, 0, 12);
+        bar.Margin = UiTheme.Spacing(0, 0, 0, 20);
         return bar;
     }
     // Auto-sized rows keep wrapped text and actions reachable on small screens.
@@ -211,7 +183,7 @@ internal static class UiLayout
     }
     public static FlowLayoutPanel Actions(params Control[] controls)
     {
-        var flow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = UiTheme.Spacing(0, 6, 0, 0) };
+        var flow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = UiTheme.Spacing(0, 10, 0, 6) };
         foreach (var control in controls) flow.Controls.Add(control); return flow;
     }
     public static EntryFrame Editor(TextBox editor, int height = 240, bool readOnly = false)

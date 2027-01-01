@@ -20,14 +20,25 @@ public sealed partial class MainForm
         var page = PageContent("关于");
         var back = UiLayout.Button("← 返回", 110); back.Emphasized = true; back.Name = "backFromAbout";
         back.Click += (_, _) => SelectPage(aboutReturnPage);
-        UiLayout.Add(page, UiLayout.Actions(back));
+        using var appIcon = AppIcon.Load(128);
+        var logo = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, Size = UiTheme.Size(68, 68),
+            Image = appIcon.ToBitmap(), Margin = UiTheme.Spacing(0, 0, 20, 0), AccessibleName = "Host2VMRelay" };
+        logo.Disposed += (_, _) => logo.Image?.Dispose();
+        var identity = UiLayout.Stack();
+        UiLayout.Add(identity, UiLayout.Heading("Host2VMRelay", 22));
+        UiLayout.Add(identity, UiLayout.Help("v" + ReleaseUpdater.CurrentVersion.ToString(2) + "  ·  Windows " + RuntimeInformation.ProcessArchitecture));
+        var header = UiLayout.Tools(identity, back);
+        header.ColumnCount++;
+        header.ColumnStyles.Insert(0, new ColumnStyle(SizeType.AutoSize));
+        header.SetColumn(back, 2);
+        header.SetColumn(identity, 1);
+        header.Controls.Add(logo, 0, 0);
+        header.Margin = UiTheme.Spacing(0, 10, 0, 24);
+        UiLayout.Add(page, header);
         var github = UiLayout.Button("打开 GitHub", 150); github.Name = "openRepository";
         var releasePage = UiLayout.Button("查看发布说明", 170);
         github.Click += (_, _) => OpenProjectLink(ReleaseUpdater.RepositoryUrl, github);
         releasePage.Click += (_, _) => OpenProjectLink(availableUpdate?.PageUrl ?? ReleaseUpdater.RepositoryUrl + "/releases/latest", releasePage);
-        UiLayout.Add(page, UiLayout.Card("Host2VMRelay", "通过 SSH 将选定的网络请求转发到虚拟机。",
-            UiLayout.Help("当前版本：v" + ReleaseUpdater.CurrentVersion.ToString(2)),
-            UiLayout.Actions(github, releasePage)));
         checkUpdate = UiLayout.Button("检查更新", 130); checkUpdate.Name = "checkUpdate";
         installUpdate = UiLayout.Primary("下载并升级", 160); installUpdate.Enabled = false; installUpdate.Name = "installUpdate";
         cancelUpdate = UiLayout.Button("取消下载", 130); cancelUpdate.Visible = false;
@@ -37,10 +48,10 @@ public sealed partial class MainForm
         checkUpdate.Click += async (_, _) => await CheckForUpdateAsync();
         installUpdate.Click += async (_, _) => await InstallUpdateAsync();
         cancelUpdate.Click += (_, _) => { updateOperation?.Cancel(); updateStatus.Text = "正在取消下载…"; };
-        UiLayout.Add(page, UiLayout.Card("软件更新", "下载与当前 Windows 系统架构匹配的安装包。升级时会退出本软件，中断当前转发连接，并打开安装界面。",
-            UiLayout.Actions(checkUpdate, installUpdate, cancelUpdate), updateStatus, downloadProgress,
-            UiLayout.Help("安装包暂存于系统临时目录。下载失败或取消时清理；下次启动时清理已使用的安装包及超过 7 天的旧下载。"),
-            UiLayout.Help("安装版需要对应架构的 .NET 8 桌面运行时。便携版也通过安装程序升级，原便携目录保留。")));
+        UiLayout.Add(page, UiLayout.Card("软件更新", "升级会断开当前连接并打开安装程序。请先保存修改。",
+            UiLayout.Actions(checkUpdate, installUpdate, cancelUpdate), downloadProgress, updateStatus,
+            UiLayout.Help("安装版需要 .NET 8 桌面运行时。便携版升级会保留原目录。")));
+        UiLayout.Add(page, UiLayout.Actions(github, releasePage));
         FormClosed += (_, _) => { updateOperation?.Cancel(); updateHttp.Dispose(); };
     }
 

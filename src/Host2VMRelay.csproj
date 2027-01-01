@@ -6,9 +6,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Host2VMRelay</AssemblyName>
-    <Version>1.1</Version>
+    <Version>1.2</Version>
     <Product>Host2VMRelay</Product>
-    <Description>Selective host-to-VM forwarding through SSH and Clash TUN.</Description>
+    <Description>Selective host-to-VM forwarding through SSH with standalone or Clash routing.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AppIconPath>$(MSBuildThisFileDirectory)..\artifacts\assets\Host2VMRelay.ico</AppIconPath>
     <SetupIconPath>$(MSBuildThisFileDirectory)..\artifacts\assets\Host2VMRelay.Setup.ico</SetupIconPath>

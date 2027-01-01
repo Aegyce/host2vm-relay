@@ -1,0 +1,10 @@
+<Project>
+  <!-- Opt-in entry point for an isolated test build. Never part of a normal build. -->
+  <PropertyGroup>
+    <StartupObject>Host2VMRelay.MainForm</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Benchmarks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)StandaloneChecks.cs" />
+  </ItemGroup>
+</Project>

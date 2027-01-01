@@ -11,7 +11,7 @@ public sealed partial class MainForm
         var add = UiLayout.Primary("＋ 添加规则", 113); add.Name = "addRule";
         var batch = UiLayout.Button("批量编辑", 96); batch.Name = "bulkRules";
         var help = UiLayout.Button("说明", 72); help.Name = "ruleHelp";
-        connectionTip.SetToolTip(help, "查看填写示例和 Clash 规则应用情况");
+        connectionTip.SetToolTip(help, settings.Standalone ? "查看填写示例和分流说明" : "查看填写示例和 Clash 规则应用情况");
         var heading = UiLayout.RecordHeading("转发规则", help, batch, add);
         var list = new RecordList(true);
         var table = list.BuildTable();
@@ -24,7 +24,7 @@ public sealed partial class MainForm
         var save = UiLayout.Primary("保存规则", 98); save.Name = "saveRules";
         var tools = UiLayout.Tools(UiLayout.Search(search), kind, sort, all);
         var footer = UiLayout.Tools(summary, edit, delete, undo, copy, save);
-        footer.Margin = UiTheme.Spacing(0, 10, 0, 0);
+        footer.Margin = UiTheme.Spacing(0, 18, 0, 0);
         footer.RowCount = 2;
         footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         footer.ClientSizeChanged += (_, _) =>
@@ -41,7 +41,7 @@ public sealed partial class MainForm
         var cancel = UiLayout.Button("取消", 84); cancel.Name = "cancelRule";
         var apply = UiLayout.Primary("添加", 104); apply.Name = "applyRule";
         var form = UiLayout.Card("添加规则", "每次输入一个域名、IP 或网段。类型将自动识别。",
-            new EntryFrame(input), UiLayout.Tools(prompt, cancel, apply));
+            new EntryFrame(input) { Margin = UiTheme.Spacing(0, 0, 0, 16) }, UiLayout.Tools(prompt, cancel, apply));
         var invalid = UiLayout.Help("");
         invalid.Visible = false;
         invalid.ForeColor = UiTheme.Failure;
@@ -55,8 +55,8 @@ public sealed partial class MainForm
         var removal = UiLayout.Tools(impact, keep, confirm);
         var guide = UiLayout.Stack();
         UiLayout.Add(guide, UiLayout.Card("填写示例", "精确域名  code.example.com    ·    域名及子域  *.example.com\n单个 IP  10.20.30.40    ·    网段  10.20.30.0/24",
-            UiLayout.Help("不填写协议、端口或路径。保存后无需重新粘贴脚本，服务模式可能需要在 Clash 中重新应用配置。")));
-        UiLayout.Add(guide, BuildClashRuleStatus());
+            UiLayout.Help(settings.Standalone ? "保存后自动更新独立分流。重新加载时，已有连接可能需要重试。虚拟机地址始终排除。" : "不填写协议、端口或路径。保存后无需重新粘贴脚本，服务模式可能需要在 Clash 中重新应用配置。")));
+        if (!settings.Standalone) UiLayout.Add(guide, BuildClashRuleStatus());
         guide.Visible = false;
         help.Click += (_, _) =>
         {
@@ -79,17 +79,9 @@ public sealed partial class MainForm
         bool bulkMode = false, selecting = false;
         int[] deleting = Array.Empty<int>();
         string[] Lines() => ruleText.Text.Replace("\r", "").Split('\n');
-        static string Kind(string value)
-        {
-            try
-            {
-                string compiled = Rules.Compile(value);
-                if (compiled.StartsWith("DOMAIN-SUFFIX,")) return "域名及子域";
-                if (compiled.StartsWith("DOMAIN,")) return "精确域名";
-                return value.Contains('/') ? "网段" : "IP 地址";
-            }
-            catch (FormatException) { return "格式错误"; }
-        }
+        // Canonical target -> sole source line, or -2 for duplicates from a bulk draft.
+        // -1 is reserved for creation, so it must never match a stored owner.
+        var owners = new Dictionary<string, int>(StringComparer.Ordinal);
         void Selected()
         {
             if (selecting) return;
@@ -104,8 +96,10 @@ public sealed partial class MainForm
         }
         void Filter()
         {
-            var matches = rows.Where(r => (kind.SelectedIndex == 0 || r.Kind == kind.Text)
-                && r.Value.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            string query = search.Text.Trim();
+            string? type = kind.SelectedIndex == 0 ? null : kind.Text;
+            var matches = rows.Where(r => (type == null || r.Kind == type)
+                && r.Value.Contains(query, StringComparison.OrdinalIgnoreCase));
             if (order == 1) matches = matches.OrderBy(r => r.Value, StringComparer.OrdinalIgnoreCase);
             if (order == 2) matches = matches.OrderByDescending(r => r.Value, StringComparer.OrdinalIgnoreCase);
             list.Replace(matches.ToArray(), rows.Count == 0 ? "还没有规则\n点击「添加规则」或批量粘贴目标" : "没有匹配的规则\n请调整搜索词或类型");
@@ -113,40 +107,38 @@ public sealed partial class MainForm
         }
         void RefreshRules()
         {
-            bool dirty = ruleText.Text.Replace("\r", "") != settings.Rules.Replace("\r", "");
-            bool valid = true;
-            try
-            {
-                int count = Rules.Compile(ruleText.Text).Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(line => !line.StartsWith('#'));
-                summary.Text = $"{count} 条规则 · " + (dirty ? "未保存" : "已保存");
-                summary.ForeColor = dirty ? UiTheme.Accent : UiTheme.Muted;
-            }
-            catch (FormatException ex)
-            {
-                valid = false;
-                summary.Text = "规则格式待修正";
-                summary.ForeColor = UiTheme.Warning;
-                invalid.Text = ex.Message.Length > 120 ? ex.Message[..120] + "…" : ex.Message;
-            }
-            invalid.Visible = !valid;
-            status = rulesSummary.Text = summary.Text;
-            save.Enabled = dirty && valid;
-            undo.Enabled = bulkMode ? ruleText.Text != beforeBulk : dirty || snapshots.Count > 0;
-            copy.Enabled = ruleText.TextLength > 0;
-            if (bulkMode) return;
+            string draft = ruleText.Text;
+            bool dirty = draft.Replace("\r", "") != settings.Rules.Replace("\r", "");
             rows.Clear();
-            int index = 0;
-            foreach (var raw in Lines())
+            owners.Clear();
+            string? error = null;
+            int index = -1;
+            foreach (string raw in draft.Split('\n'))
             {
-                string value = raw.Trim();
-                if (value.Length > 0 && !value.StartsWith('#'))
-                {
-                    string type = Kind(value);
-                    rows.Add(new DisplayRow(index, value, type, Tone: type == "格式错误" ? UiTheme.Failure : UiTheme.Accent));
-                }
                 index++;
+                string value = raw.Trim();
+                if (value.Length == 0 || value.StartsWith('#')) continue;
+                string type;
+                try
+                {
+                    string key = Rules.CompileTarget(value);
+                    if (!owners.TryAdd(key, index)) owners[key] = -2;
+                    type = key.StartsWith("DOMAIN-SUFFIX,", StringComparison.Ordinal) ? "域名及子域"
+                        : key.StartsWith("DOMAIN,", StringComparison.Ordinal) ? "精确域名"
+                        : value.Contains('/') ? "网段" : "IP 地址";
+                }
+                catch (FormatException ex) { error ??= ex.Message; type = "格式错误"; }
+                if (!bulkMode) rows.Add(new DisplayRow(index, value, type, Tone: type == "格式错误" ? UiTheme.Failure : UiTheme.Accent));
             }
-            Filter();
+            status = rulesSummary.Text = summary.Text = error != null ? "规则格式待修正"
+                : $"{owners.Count} 条规则 · " + (dirty ? "未保存" : "已保存");
+            summary.ForeColor = error != null ? UiTheme.Warning : dirty ? UiTheme.Accent : UiTheme.Muted;
+            invalid.Visible = error != null;
+            if (error != null) invalid.Text = error.Length > 120 ? error[..120] + "…" : error;
+            save.Enabled = dirty && error == null;
+            undo.Enabled = bulkMode ? draft != beforeBulk : dirty || snapshots.Count > 0;
+            copy.Enabled = draft.Length > 0;
+            if (!bulkMode) Filter();
         }
         void Change(string text)
         {
@@ -178,8 +170,7 @@ public sealed partial class MainForm
             try
             {
                 if (value.Length == 0 || value.StartsWith('#')) throw new FormatException("请输入转发目标。");
-                string canonical = Rules.Compile(value);
-                if (rows.Any(r => r.Id != editing && r.Kind != "格式错误" && Rules.Compile(r.Value) == canonical))
+                if (owners.TryGetValue(Rules.CompileTarget(value), out int owner) && owner != editing)
                     throw new FormatException("已有相同规则，请修改目标。");
                 var lines = Lines().ToList();
                 if (editing >= 0) lines[editing] = value;
@@ -198,7 +189,7 @@ public sealed partial class MainForm
         {
             deleting = list.Selection.Select(r => r.Id).ToArray();
             if (deleting.Length == 0) return;
-            impact.Text = $"删除所选 {deleting.Length} 条规则？保存后才会同步到 Clash。";
+            impact.Text = $"删除所选 {deleting.Length} 条规则？保存后生效。";
             Mode(false, true); keep.Focus();
         }
         search.TextChanged += (_, _) => Filter();
@@ -269,12 +260,17 @@ public sealed partial class MainForm
         {
             try
             {
-                _ = Rules.Compile(ruleText.Text);
                 settings = settings.SaveUpdated(candidate => candidate.Rules = ruleText.Text.Replace("\r", ""));
                 snapshots.Clear();
                 beforeBulk = ruleText.Text;
                 RefreshRules();
                 save.ShowFeedback("✓ 已保存");
+                if (settings.Standalone)
+                {
+                    Log("独立分流规则已保存。" + (session == null ? "连接时生效。" : "正在更新分流。"));
+                    _ = PollNetworkAsync();
+                    return;
+                }
                 try { ApplyRouteFiles(); Log("规则已保存，已提交 Clash 规则同步。"); }
                 catch (Exception ex) { Error(new IOException("规则已保存，但同步到 Clash 失败。连接期间将自动重试。", ex)); }
             }

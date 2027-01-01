@@ -17,6 +17,11 @@ public sealed partial class MainForm
         void Click(string name) => Get<Button>(name).PerformClick();
         var rows = Get<RecordList>("ruleRows");
         var input = Get<TextBox>("ruleValue");
+        ruleText.Text = "A.example\r\na.example.\r\nbad-input";
+        rows.SelectedIndex = 0;
+        Click("editRule"); input.Text = "a.example"; Click("applyRule");
+        audit.Check(input.Visible, "an existing canonical alias cannot be mistaken for the edited row");
+        Click("cancelRule");
         ruleText.Text = "# preserved\r\napp.example.com\r\n10.0.0.0/8";
         Click("addRule");
         input.Text = "APP.EXAMPLE.COM"; Click("applyRule");
@@ -79,6 +84,20 @@ public sealed partial class MainForm
         audit.Check(page.Controls.Find("logDetail", true).Single().Text.Contains("WARNING"), "selection exposes original text");
         page.Controls.Find("latestLog", true).OfType<Button>().Single().PerformClick();
         audit.Check(!pauseLogDisplay && search.Text == "" && list.TopIndex > 0, "return to latest restores follow mode");
+        for (int i = 0; i < LogJournal.Limit; i++) Log($"INFO event {i}");
+        refreshLog();
+        foreach (int count in new[] { 1, 64, 65 })
+        {
+            for (int i = 0; i < count; i++) Log("INFO repeated");
+            refreshLog();
+            audit.Check(list.Items.Cast<DisplayRow>().Select(r => r.Source).SequenceEqual(journal.Snapshot()),
+                $"log rollover matches the complete snapshot after {count} new entries");
+        }
+        list.SelectedIndex = 0;
+        audit.Check(page.Controls.Find("logDetail", true).Single().Text.EndsWith("event 130"), "selection still refers to its original record");
+        journal.Clear(); Log("INFO fresh");
+        page.Controls.Find("latestLog", true).OfType<Button>().Single().PerformClick();
+        audit.Check(list.Items.Count == 1 && ((DisplayRow)list.Items[0]).Value == "fresh", "clear and append never reuse stale rows");
     }
 
     private void SeedPreviewLog()

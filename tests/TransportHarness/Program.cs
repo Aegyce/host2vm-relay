@@ -1,6 +1,14 @@
 using Host2VMRelay;
 using System.Text.Json;
 
+if (args is ["--load-check"] or ["--load-check", "2048"])
+{
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+    foreach (int count in args.Length == 2 ? new[] { RelaySocksServer.MaxTransfers } : new[] { RelaySocksServer.DefaultTransfers, RelaySocksServer.MaxTransfers })
+        await LoadChecks.RunAsync((ok, label) => { if (!ok) throw new IOException(label); Console.WriteLine(label); }, limit.Token, count);
+    return;
+}
+
 if (args.Length == 3 && args[0] == "--load-relay")
 { await LoadRelayProcess.RunChildAsync(int.Parse(args[1]), int.Parse(args[2])); return; }
 

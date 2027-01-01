@@ -23,7 +23,11 @@ public sealed class ConnectionSchedule
         var date = DateOnly.FromDateTime(localNow);
         var time = TimeOnly.FromDateTime(localNow);
         bool overnight = End < Start;
-        if (overnight && time < End) date = date.AddDays(-1);
+        if (overnight && time < End)
+        {
+            if (date == DateOnly.MinValue) return new(null, "无法确定跨午夜时段的开始日期");
+            date = date.AddDays(-1);
+        }
         bool? workday = (isWorkday ?? ChinaWorkCalendar.BuiltinIsWorkday)(date);
         if (!(Workdays && RestDays) && workday is null)
             return new(null, $"缺少 {date.Year} 年中国节假日安排，定时连接已暂停；请更新日历或选择每天。");

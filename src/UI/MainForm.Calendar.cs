@@ -16,8 +16,7 @@ public sealed partial class MainForm
     {
         var enabled = new SettingSwitch { Name = "calendarAutoUpdate", Text = "每月自动更新日历", AutoSize = true, Checked = settings.CalendarUpdate.Enabled };
         var day = new NumericUpDown { Name = "calendarUpdateDay", Minimum = 1, Maximum = 31, Value = settings.CalendarUpdate.Day };
-        var start = new DateTimePicker { Name = "calendarUpdateStart", Format = DateTimePickerFormat.Custom,
-            CustomFormat = "HH:mm", ShowUpDown = true, Value = DateTime.Today.Add(settings.CalendarUpdate.Start.ToTimeSpan()) };
+        var start = new DateTimeField("calendarUpdateStart", DateTime.Today.Add(settings.CalendarUpdate.Start.ToTimeSpan()));
         var save = UiLayout.Button("保存更新计划", 160); save.Name = "saveCalendarUpdate";
         updateCalendar.Name = "updateCalendarNow";
         var feedback = UiLayout.Help("自动更新默认关闭；手动更新不受日期限制。");
@@ -39,10 +38,9 @@ public sealed partial class MainForm
         };
         updateCalendar.Click += async (_, _) => await UpdateCalendarAsync();
         RefreshCalendarStatus();
-        return UiLayout.Card("节假日日历更新", "在线来源：holiday-cn（根据国务院公告整理的公开数据），支持 GitHub 与 CDN 备用源。",
+        return UiLayout.Card("节假日日历更新", "日历来自 holiday-cn，按国务院公告整理。",
             enabled, UiLayout.Pair(UiLayout.Field("每月几号", day), UiLayout.Field("当天开始时间", start)),
-            UiLayout.Help("从设定时间起每小时尝试一次，成功后当月停止；失败则仅在当天继续重试。没有对应日期的月份按月末执行。"),
-            UiLayout.Help("程序需保持运行；当天稍晚启动会补一次当前时段，错过整天则等下个月。更新前一年、当年和已公布的次年日历；未公布的次年不影响本次成功。"),
+            UiLayout.Help("当天从指定时间起每小时重试，成功后当月不再更新。若当月没有这一天，则在月末更新。"),
             UiLayout.Actions(save, updateCalendar), feedback, calendarStatus);
     }
 

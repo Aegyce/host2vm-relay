@@ -30,7 +30,7 @@ internal static class SelfTest
                 Settings.Folder = Path.Combine(root, "settings");
                 ClashRuleFile.Folder = Path.Combine(root, "rules");
                 var midnight = new DateTime(2027, 1, 2);
-                using (var journal = new LogJournal())
+                using (var journal = new LogJournal(() => Settings.Folder))
                 {
                     journal.Add("before", midnight.AddSeconds(-1));
                     for (int i = 0; i <= LogJournal.Limit; i++) journal.Add("event " + i, midnight);
@@ -38,12 +38,26 @@ internal static class SelfTest
                     Check(ring.Length == 1000 && ring[0].EndsWith("event 1") && ring[^1].EndsWith("event 1000"), "live log retains the newest 1000 lines in order");
                     journal.Clear();
                     journal.FlushAsync().GetAwaiter().GetResult();
-                    Check(File.ReadAllLines(LogJournal.FileFor(midnight.AddSeconds(-1))).Length == 1 &&
-                        File.ReadAllLines(LogJournal.FileFor(midnight)).Length == 1001, "midnight separates archives and clearing the live log preserves both dates");
+                    Check(File.ReadAllLines(journal.FileFor(midnight.AddSeconds(-1))).Length == 1 &&
+                        File.ReadAllLines(journal.FileFor(midnight)).Length == 1001, "midnight separates archives and clearing the live log preserves both dates");
                 }
                 Check(Settings.Load().User == "", "diagnostic profile does not migrate personal settings");
                 new Settings { ProtectedSecret = encrypted }.Save();
                 Check(Settings.Load().ProtectedSecret == encrypted && !File.ReadAllText(Path.Combine(Settings.Folder, "settings.json")).Contains("test-password"), "settings persist ciphertext only");
+                Check(StandaloneRoutes.Build("# empty", "192.0.2.7", 1080, true, null) is null, "empty standalone policy never claims default routes");
+                var cases = new[] { "app.example\n*.test.example\n10.0.0.5/8\n2001:db8::1/64", "10.1.2.3", "2001:db8::1", "*.test.example" };
+                for (int i = 0; i < cases.Length; i++)
+                {
+                    string config = StandaloneRoutes.Build(cases[i], "10.0.0.7", 1080, i != 3, "192.0.2.53")!;
+                    File.WriteAllText(Path.Combine(Path.GetDirectoryName(output)!, $"standalone-{i}.json"), config);
+                    using var json = JsonDocument.Parse(config);
+                    var inbound = json.RootElement.GetProperty("inbounds")[0];
+                    Check(inbound.GetProperty("route_exclude_address").EnumerateArray().Any(x => x.GetString() == "10.0.0.7/32")
+                        && !config.Contains("0.0.0.0/0") && !config.Contains("\"::/0\"")
+                        && (i != 0 || config.Contains("10.0.0.0/8") && config.Contains("2001:db8::/64"))
+                        && (i != 3 || !config.Contains("\"network\":[\"tcp\",\"udp\"]")),
+                        $"standalone route case {i} is selective and excludes SSH");
+                }
                 ClashRuleFile.Disable();
                 Check(File.ReadAllText(ClashRuleFile.FilePath) == ClashRuleFile.DisabledPayload && File.ReadAllText(ClashRuleFile.UdpFilePath) == ClashRuleFile.DisabledPayload, "both local rule files start disabled");
                 ClashRuleFile.Write(compiled);
@@ -53,6 +67,16 @@ internal static class SelfTest
                 var timestamp = File.GetLastWriteTimeUtc(ClashRuleFile.FilePath);
                 ClashRuleFile.Write(compiled);
                 Check(File.GetLastWriteTimeUtc(ClashRuleFile.FilePath) == timestamp, "unchanged rules are not rewritten");
+                string large = new string('a', 8191) + "中\n";
+                ClashRuleFile.Write(large);
+                Check(!ClashRuleFile.Write(large), "unchanged multi-block UTF-8 content stays intact");
+                timestamp = File.GetLastWriteTimeUtc(ClashRuleFile.FilePath);
+                File.WriteAllText(ClashRuleFile.FilePath, large.Replace('中', '文'));
+                File.SetLastWriteTimeUtc(ClashRuleFile.FilePath, timestamp);
+                Check(ClashRuleFile.Write(large) && File.ReadAllText(ClashRuleFile.FilePath) == large,
+                    "equal-size edits with an unchanged timestamp are repaired");
+                File.AppendAllText(ClashRuleFile.FilePath, "tail");
+                Check(ClashRuleFile.Write(large) && ClashRuleFile.Write(compiled), "extra and missing blocks cause replacement");
             }
             finally
             {

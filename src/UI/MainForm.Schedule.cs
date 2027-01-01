@@ -15,12 +15,11 @@ public sealed partial class MainForm
         var enabled = new SettingSwitch { Name = "scheduleEnabled", Text = "启用定时连接", AutoSize = true, Checked = settings.Schedule.Enabled };
         var workdays = new SettingSwitch { Name = "scheduleWorkdays", Text = "工作日（含调休上班）", AutoSize = true, Checked = settings.Schedule.Workdays };
         var restDays = new SettingSwitch { Name = "scheduleRestDays", Text = "休息日（含法定假日）", AutoSize = true, Checked = settings.Schedule.RestDays };
-        DateTimePicker Picker(string name, TimeOnly time) => new() { Name = name, Format = DateTimePickerFormat.Custom,
-            CustomFormat = "HH:mm", ShowUpDown = true, Value = DateTime.Today.Add(time.ToTimeSpan()) };
+        DateTimeField Picker(string name, TimeOnly time) => new(name, DateTime.Today.Add(time.ToTimeSpan()));
         var start = Picker("scheduleStart", settings.Schedule.Start);
         var end = Picker("scheduleEnd", settings.Schedule.End);
         var save = UiLayout.Primary("保存定时设置", 160); save.Name = "saveSchedule";
-        var feedback = UiLayout.Help("保存后立即生效。开始时间自动连接，结束时间断开并恢复宿主机原有分流。");
+        var feedback = UiLayout.Help("保存后立即生效，到点自动连接或断开。");
         save.Click += async (_, _) =>
         {
             try
@@ -40,11 +39,10 @@ public sealed partial class MainForm
             catch (Exception ex) { feedback.Text = "保存失败：" + ex.Message; }
         };
         UpdateScheduleStatus(EvaluateSchedule());
-        return UiLayout.Card("定时连接", "使用本机时间。请保持程序在托盘运行，定时连接不会唤醒电脑。",
+        return UiLayout.Card("定时连接", "按本机时间执行。请保持程序运行，休眠时不会唤醒电脑。",
             enabled, UiLayout.Pair(UiLayout.Field("开始时间", start), UiLayout.Field("结束时间", end)), workdays, restDays,
-            UiLayout.Help("两项都选表示每天。跨午夜时按开始日期判断。"),
-            UiLayout.Help("按工作日或休息日连接需要对应年份的中国节假日日历，可在下方更新。"),
-            UiLayout.Help("请先手动连接并核对指纹。重启后自动连接需已保存的凭据或可用私钥。时段外可手动连接，手动断开后等到下个时段再自动连接。"),
+            UiLayout.Help("两项都选表示每天。只选一项时，请在下方更新节假日日历。跨天按开始日期计算。"),
+            UiLayout.Help("首次使用请手动连接，核对指纹并保存凭据或配置私钥。手动断开后，下个时段再自动连接。"),
             UiLayout.Actions(save), feedback, scheduleStatus);
     }
 

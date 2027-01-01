@@ -12,7 +12,14 @@ internal static class SessionChecks
         var options = new RelayConnectionOptions("127.0.0.1", port, "test", 0, false, "", "", true);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         Task<RelaySession> opening = RelaySession.OpenAsync(options, _ => throw new IOException("Unexpected host key"), _ => { }, cancel.Token);
-        using var peer = await listener.AcceptTcpClientAsync(token);
+        var accepting = listener.AcceptTcpClientAsync(cancel.Token).AsTask();
+        if (await Task.WhenAny(accepting, opening) == opening)
+        {
+            cancel.Cancel();
+            using var unexpected = await opening; // Surface startup errors before the suite deadline.
+            throw new IOException("Session opened before accepting the SSH connection.");
+        }
+        using var peer = await accepting;
         // A peer that never sends an SSH banner must not hold shutdown hostage.
         cancel.Cancel();
         bool failed = false;

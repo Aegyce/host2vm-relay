@@ -39,17 +39,26 @@ internal static class ConcurrencyChecks
         ownerFinished.SetResult();
         await joined.WaitAsync(TimeSpan.FromSeconds(3), token);
 
-        var logs = new PendingLogBuffer();
-        Parallel.For(0, 20000, i => logs.Add("concurrent request " + i));
-        string batch = logs.Drain();
-        check(batch.Contains("19000") && batch.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 101,
-            "concurrent log flood is bounded with explicit drop notice and 100-record UI batches");
-        for (int i = 0; i < 9; i++) logs.Drain();
-        check(logs.Drain() == "", "log flood retains at most 1000 pending records");
-        for (int i = 0; i < 1000; i++) logs.Add(new string('x', 4096));
-        string longBatch = logs.Drain();
-        check(longBatch.Length <= PendingLogBuffer.MaxBatchCharacters && longBatch.Length > 0,
-            "large messages cannot exceed the per-frame UI character budget");
+        // Exercise the actual journal, including rollover and the concurrent disk writer.
+        string profile = Path.Combine(Path.GetTempPath(), "h2vm-journal-" + Guid.NewGuid().ToString("N"));
+        using (var logs = new LogJournal(() => profile))
+        {
+            DateTime now = DateTime.Now;
+            Parallel.For(0, 12000, i => logs.Add("concurrent request " + i, now));
+            var recent = logs.Snapshot(out long revision);
+            check(revision == 12000 && recent.Length == 1000 && recent.Distinct().Count() == 1000,
+                "concurrent log flood preserves the latest 1000 distinct entries");
+            logs.Clear();
+            logs.Add(new string('x', 5000), now);
+            check(logs.Snapshot().Single().Length == 4097, "oversize display entries are bounded");
+            await logs.FlushAsync().WaitAsync(token);
+            var disk = File.ReadAllLines(logs.FileFor(now));
+            check(logs.Error is null && disk.Length == 12001 && disk[^1].EndsWith(new string('x', 5000))
+                && disk.Skip(11000).Take(1000).SequenceEqual(recent), "archive order matches the ring and preserves complete text");
+            File.Delete(logs.FileFor(now));
+            Directory.Delete(logs.Folder);
+            Directory.Delete(profile);
+        }
 
         var budget = new ByteBudget(16 * 1024 * 1024);
         int reserved = 0;
@@ -58,6 +67,9 @@ internal static class ConcurrencyChecks
         Parallel.For(0, reserved, _ => budget.Release(65536));
         check(budget.Used == 0 && budget.TryReserve(1024), "UDP byte budget is reusable after release");
         budget.Release(1024);
+        bool rejected = false;
+        try { budget.Release(1); } catch (InvalidOperationException) { rejected = true; }
+        check(rejected && budget.Used == 0, "an unmatched UDP release cannot create additional capacity");
         using var configured = new RelaySocksServer(0, maxTransfers: 64);
         using var defaults = new RelaySocksServer(0);
         check(configured.TransferLimit == 64 && defaults.TransferLimit == 512, "custom and default connection limits reach transport admission");

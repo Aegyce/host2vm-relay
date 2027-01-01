@@ -16,6 +16,7 @@ internal static class LoadChecks
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var send = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int connected = 0;
+        double startCpu = 0;
         const int bytes = 256 * 1024;
         var baseline = await relay.ReadAsync(token);
         var clock = Stopwatch.StartNew();
@@ -100,6 +101,7 @@ internal static class LoadChecks
                 byte[] reply = new byte[10]; await stream.ReadExactlyAsync(reply, token);
                 check(reply[1] == 2 && (await relay.ReadAsync(token)).Rejected == 1, "overload returns a SOCKS failure and increments the rejection counter");
             }
+            startCpu = (await relay.ReadAsync(token)).CpuMilliseconds;
         }
         finally { send.TrySetResult(); }
         await Task.WhenAll(callers.Append(server));
@@ -108,7 +110,7 @@ internal static class LoadChecks
         check(completed.Sockets == 0 && completed.Active == 0, "load completion releases all sockets and transfer slots");
         double seconds = clock.Elapsed.TotalSeconds;
         double p95 = times.Order().ElementAt((int)Math.Ceiling(count * .95) - 1);
-        check(true, $"isolated relay load: {count} streams, {count * bytes / 1048576} MiB each direction, {seconds:F2}s including setup and idle sample, p95 transfer {p95:F0}ms; working set after load {completed.WorkingSet / 1048576} MiB; CPU total {completed.CpuMilliseconds - baseline.CpuMilliseconds:F0}ms; excludes SSH and VM resource usage");
+        check(true, $"isolated relay load: {count} streams, {count * bytes / 1048576} MiB each direction, {seconds:F2}s including setup and idle sample, p95 transfer {p95:F0}ms; working set after load {completed.WorkingSet / 1048576} MiB; CPU total {completed.CpuMilliseconds - baseline.CpuMilliseconds:F0}ms; transfer CPU {completed.CpuMilliseconds - startCpu:F0}ms; excludes SSH and VM resource usage");
     }
     private static async Task Greeting(TcpClient client, int port, CancellationToken token)
     {

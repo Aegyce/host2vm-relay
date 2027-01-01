@@ -26,7 +26,7 @@ public sealed partial class MainForm
         var preview = UiLayout.Editor(detail, 100, true);
         preview.Visible = false;
         var toolbar = UiLayout.Tools(counter, copy, export, clear);
-        toolbar.Margin = UiTheme.Spacing(0, 10, 0, 0);
+        toolbar.Margin = UiTheme.Spacing(0, 18, 0, 0);
         var feedback = UiLayout.Help("");
         feedback.Visible = false;
         UiLayout.Add(page, feedback);
@@ -36,8 +36,7 @@ public sealed partial class MainForm
             feedback.ForeColor = error ? UiTheme.Failure : UiTheme.Muted;
             feedback.Visible = text.Length > 0;
         }
-        var date = new DateTimePicker { Name = "archiveDate", Format = DateTimePickerFormat.Custom, CustomFormat = "yyyy-MM-dd",
-            AccessibleName = "归档日期", Value = DateTime.Today };
+        var date = new DateTimeField("archiveDate", DateTime.Today, date: true) { AccessibleName = "归档日期" };
         var open = UiLayout.Button("查看全天日志", 144); open.Name = "openDailyLog";
         var folder = UiLayout.Button("打开目录", 112);
         var archiveError = UiLayout.Help("");
@@ -55,38 +54,47 @@ public sealed partial class MainForm
         foreach (var item in new Control[] { archivePanel, archiveError, table, preview, toolbar }) UiLayout.Add(page, item);
         UiLayout.FillRecords(page, table);
         string[] snapshot = Array.Empty<string>();
-        int revision = -1;
+        long revision = -1;
         bool updating = false;
-        static DisplayRow Parse(string line, int id)
+        static DisplayRow Parse(string line)
         {
             string time = line.Length >= 10 ? line[..8] : "";
             string text = line.Length >= 10 ? line[10..] : line;
-            if (text.StartsWith("WARNING ")) return new(id, text[8..], "警告", time, UiTheme.Warning);
+            if (text.StartsWith("WARNING ")) return new(0, text[8..], "警告", time, UiTheme.Warning, line);
             if (text.StartsWith("ERROR ") || text.Contains("失败") || text.Contains("无法"))
-                return new(id, text.StartsWith("ERROR ") ? text[6..] : text, "错误", time, UiTheme.Failure);
-            return new(id, text.StartsWith("INFO ") ? text[5..] : text, "信息", time, UiTheme.Accent);
+                return new(0, text.StartsWith("ERROR ") ? text[6..] : text, "错误", time, UiTheme.Failure, line);
+            return new(0, text.StartsWith("INFO ") ? text[5..] : text, "信息", time, UiTheme.Accent, line);
         }
-        void Render()
+        void Render(int append = 0)
         {
             updating = true;
             try
             {
-                var rows = snapshot.Select(Parse).Where(r => (level.SelectedIndex == 0 || r.Kind == level.Text)
-                    && snapshot[r.Id].Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+                string query = search.Text.Trim();
+                string? severity = level.SelectedIndex == 0 ? null : level.Text;
+                // A clear increments revision without adding a row. A gap larger
+                // than the new window therefore always requires a full reload.
+                int keep = snapshot.Length - append;
+                bool incremental = append is > 0 and <= 64 && keep > 0 && list.Items.Count >= keep
+                    && query.Length == 0 && severity == null && list.SelectedIndices.Count == 0;
+                var rows = snapshot.Skip(incremental ? keep : 0)
+                    .Where(line => line.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    .Select(Parse).Where(r => severity == null || r.Kind == severity).ToArray();
                 preview.Visible = false;
-                list.Replace(rows, snapshot.Length == 0 ? "暂无日志，连接和操作记录将显示在这里" : "未找到匹配的记录", true);
-                copy.Enabled = export.Enabled = rows.Length > 0;
+                list.Replace(rows, snapshot.Length == 0 ? "暂无日志，连接和操作记录将显示在这里" : "未找到匹配的记录",
+                    true, incremental ? list.Items.Count - keep : -1);
+                copy.Enabled = export.Enabled = list.Items.Count > 0;
                 clear.Enabled = snapshot.Length > 0;
                 copy.Text = "复制";
-                counter.Text = $"{(pauseLogDisplay ? "已暂停" : "跟随最新")}  ·  {rows.Length} 行  ·  最多 {LogJournal.Limit} 行";
+                counter.Text = $"{(pauseLogDisplay ? "已暂停" : "跟随最新")}  ·  {list.Items.Count} 行  ·  最多 {LogJournal.Limit} 行";
             }
             finally { updating = false; }
         }
         refreshLog = () =>
         {
-            revision = journal.Revision;
-            snapshot = journal.Snapshot();
-            Render();
+            long previous = revision;
+            snapshot = journal.Snapshot(out revision, snapshot);
+            Render((int)Math.Min(revision - previous, LogJournal.Limit));
         };
         void Pause()
         {
@@ -118,13 +126,13 @@ public sealed partial class MainForm
             if (selected.Length > 0) Pause();
             preview.Visible = selected.Length > 0;
             if (selected.Length == 0) { copy.Text = "复制"; counter.Text = $"已暂停  ·  {list.Items.Count} 行  ·  归档继续"; return; }
-            detail.Text = string.Join(Environment.NewLine, selected.Select(r => snapshot[r.Id]));
+            detail.Text = string.Join(Environment.NewLine, selected.Select(r => r.Source));
             copy.Text = "复制所选";
             counter.Text = $"已暂停  ·  选中 {selected.Length} 行";
         };
         string TextForExport(bool selected) => string.Join(Environment.NewLine,
             (selected && list.SelectedIndices.Count > 0 ? list.Selection : list.Items.Cast<DisplayRow>())
-                .Select(row => snapshot[row.Id])) + Environment.NewLine;
+                .Select(row => row.Source)) + Environment.NewLine;
         copy.Click += (_, _) =>
         {
             try { Clipboard.SetText(TextForExport(true)); Notice("已复制到剪贴板。"); }
@@ -152,8 +160,8 @@ public sealed partial class MainForm
         {
             try
             {
-                Directory.CreateDirectory(LogJournal.Folder);
-                Process.Start(new ProcessStartInfo(LogJournal.Folder) { UseShellExecute = true });
+                Directory.CreateDirectory(journal.Folder);
+                Process.Start(new ProcessStartInfo(journal.Folder) { UseShellExecute = true });
             }
             catch (Exception ex) { Notice(ex.Message, true); }
         };
@@ -161,7 +169,7 @@ public sealed partial class MainForm
         {
             try
             {
-                var path = LogJournal.FileFor(date.Value);
+                var path = journal.FileFor(date.Value);
                 await journal.FlushAsync();
                 if (IsDisposed) return;
                 if (!File.Exists(path)) { Notice("所选日期没有归档。"); return; }
@@ -170,7 +178,19 @@ public sealed partial class MainForm
             }
             catch (Exception ex) { if (!IsDisposed) Notice(ex.Message, true); }
         };
-        page.VisibleChanged += (_, _) => { if (page.Visible && !pauseLogDisplay) refreshLog(); };
+        // The journal keeps archiving in the tray. Only a visible view needs a UI timer.
+        void SyncTimer(object? sender, EventArgs e)
+        {
+            if (formLifetime.IsCancellationRequested || IsDisposed || Disposing) return;
+            bool visible = Visible && pages.Visible && pages.SelectedIndex == LogPage && WindowState != FormWindowState.Minimized;
+            if (logTimer.Enabled == visible) return;
+            logTimer.Enabled = visible;
+            if (visible && !pauseLogDisplay) refreshLog();
+        }
+        pages.SelectedIndexChanged += SyncTimer;
+        pages.VisibleChanged += SyncTimer;
+        VisibleChanged += SyncTimer;
+        Resize += SyncTimer;
         logTimer.Tick += (_, _) =>
         {
             if (journal.Error is { } error && archiveError.Text != error)

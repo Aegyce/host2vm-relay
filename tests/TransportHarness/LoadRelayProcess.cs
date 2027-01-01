@@ -49,6 +49,7 @@ internal sealed class LoadRelayProcess : IAsyncDisposable
     }
     internal static async Task RunChildAsync(int upstream, int limit)
     {
+        DuplexRelay.ConfigureWorkers();
         using var relay = new RelaySocksServer(0, maxTransfers: limit);
         relay.SetUpstream(upstream, null);
         using var refresh = new System.Threading.Timer(_ => relay.SetUpstream(upstream, null), null,

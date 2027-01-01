@@ -40,7 +40,7 @@ class ChangeSelectionTests(unittest.TestCase):
         self.assertTrue(plan.classify(["native/Cargo.lock"])["native_checks"])
 
     def test_docs_only_and_ui_only_have_different_work(self):
-        self.assertFalse(any(plan.classify(["docs/DEVELOPMENT.md", "README.md"]).values()))
+        self.assertFalse(any(plan.classify(["docs/DEVELOPMENT.md", "README.md", "README.zh-CN.md"]).values()))
         ui = plan.classify(["src/UI/MainForm.cs"])
         self.assertTrue(ui["ui"])
         self.assertFalse(ui["network"])

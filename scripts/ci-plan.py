@@ -34,7 +34,7 @@ def classify(paths, version_changed=False, full=False):
     plan = dict(build=version_changed, ui=False, network=False, native_checks=False,
                 packaging=version_changed)
     for path in paths:
-        if (path in {"README.md", "CHANGELOG.md", "LICENSE", ".github/workflows/release-notes.yml"}
+        if (path in {"README.md", "README.zh-CN.md", "CHANGELOG.md", "LICENSE", ".github/workflows/release-notes.yml"}
                 or path.startswith(("docs/", "architecture/"))):
             continue
         plan["build"] = True

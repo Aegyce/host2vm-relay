@@ -75,10 +75,23 @@ public sealed partial class MainForm
             ApplyScheduleAsync().GetAwaiter().GetResult();
             check(!wanted && ScheduleBlocksConnection, "overnight window end restores the automatic connection restriction");
             busy = false;
-            var start = pages.Pages[SettingsPage].Controls.Find("scheduleStart", true).OfType<DateTimePicker>().Single();
-            var end = pages.Pages[SettingsPage].Controls.Find("scheduleEnd", true).OfType<DateTimePicker>().Single();
-            check(start.CustomFormat == "HH:mm" && end.CustomFormat == "HH:mm" && start.ShowUpDown && end.ShowUpDown,
-                "schedule exposes keyboard-editable 24-hour start and end pickers");
+            var start = pages.Pages[SettingsPage].Controls.Find("scheduleStart", true).OfType<DateTimeField>().Single();
+            var end = pages.Pages[SettingsPage].Controls.Find("scheduleEnd", true).OfType<DateTimeField>().Single();
+            check(start.Text.Length == 5 && end.Text.Length == 5 && start.Value.Hour < 24 && end.Value.Hour < 24, "schedule uses 24-hour fields");
+            using var input = new DateTimeField("test", new DateTime(2026, 1, 1, 23, 59, 0));
+            input.Select(3, 2);
+            input.Step(1);
+            check(input.Text == "00:00", "minute step wraps across midnight");
+            input.Select(0, 2);
+            input.Step(-1);
+            check(input.Text == "23:00", "hour step preserves minutes");
+            input.Text = "25:73";
+            bool rejected = false;
+            try { _ = input.Value; } catch (FormatException) { rejected = true; }
+            check(rejected, "invalid clock time cannot be saved");
+            using var date = new DateTimeField("testDate", new DateTime(2028, 2, 28), date: true);
+            date.Step(1);
+            check(date.Value == new DateTime(2028, 2, 29), "archive date handles leap days");
         }
         finally
         {

@@ -14,15 +14,20 @@ internal sealed class LogJournal : IDisposable
     private sealed record Write(string File, string Line, TaskCompletionSource? Flush = null);
     private readonly Task worker;
     private bool closed;
-    private int revision;
+    private long revision;
     private volatile string? error;
     internal string? Error => error;
-    internal int Revision => Volatile.Read(ref revision);
-    internal static string Folder => Path.Combine(Settings.Folder, "logs");
-    internal static string FileFor(DateTime timestamp) => Path.Combine(Folder, timestamp.ToString("yyyy-MM-dd",
+    internal long Revision => Volatile.Read(ref revision);
+    private readonly Func<string> profile;
+    internal string Folder => Path.Combine(profile(), "logs");
+    internal string FileFor(DateTime timestamp) => Path.Combine(Folder, timestamp.ToString("yyyy-MM-dd",
         System.Globalization.CultureInfo.InvariantCulture) + ".log");
 
-    public LogJournal() => worker = Task.Run(WriteLoop);
+    public LogJournal(Func<string> profile)
+    {
+        this.profile = profile;
+        worker = Task.Run(WriteLoop);
+    }
     internal void Add(string message, DateTime? timestamp = null)
     {
         lock (gate)
@@ -38,7 +43,17 @@ internal sealed class LogJournal : IDisposable
                 error = "归档队列已满，部分日志未写入文件。";
         }
     }
-    internal string[] Snapshot() { lock (gate) return recent.ToArray(); }
+    internal string[] Snapshot() => Snapshot(out _);
+    internal string[] Snapshot(out long version, string[]? reuse = null)
+    {
+        lock (gate)
+        {
+            version = revision;
+            if (reuse?.Length != recent.Count) return recent.ToArray();
+            recent.CopyTo(reuse, 0);
+            return reuse;
+        }
+    }
     internal void Clear()
     {
         lock (gate) { recent.Clear(); Interlocked.Increment(ref revision); }

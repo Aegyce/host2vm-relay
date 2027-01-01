@@ -3,13 +3,16 @@
 use crate::packet::{self, MAX_FRAME};
 use anyhow::{Context, Result, ensure};
 use std::{
+    cell::RefCell,
     collections::HashMap,
+    future::poll_fn,
     net::{IpAddr, SocketAddr, ToSocketAddrs},
     sync::Arc,
+    task::{Poll, ready},
     time::Duration,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncWriteExt, ReadBuf},
     net::UdpSocket,
     sync::{OwnedSemaphorePermit, Semaphore, mpsc},
     task::JoinSet,
@@ -54,6 +57,26 @@ async fn resolve(host: String, port: u16, dns: Arc<Semaphore>) -> Result<Vec<Soc
     )
     .await???)
 }
+// poll_recv never retains the slice. A pending poll releases the borrow before
+// suspension, and emit copies a completed reply into its own bounded queue.
+async fn receive(socket: &UdpSocket, header: &[u8], out: &Output, id: u32) -> std::io::Result<()> {
+    thread_local! {
+        static SCRATCH: RefCell<Vec<u8>> = RefCell::new(vec![0; MAX_FRAME]);
+    }
+    poll_fn(|cx| {
+        SCRATCH.with_borrow_mut(|buf| {
+            let (prefix, payload) = buf.split_at_mut(header.len());
+            let mut data = ReadBuf::new(&mut payload[..65507]);
+            ready!(socket.poll_recv(cx, &mut data))?;
+            let n = data.filled().len();
+            prefix.copy_from_slice(header);
+            emit(out, b'D', id, &buf[..header.len() + n]);
+            Poll::Ready(Ok(()))
+        })
+    })
+    .await
+}
+
 async fn destination(
     key: Key,
     mut input: mpsc::Receiver<Datagram>,
@@ -76,16 +99,14 @@ async fn destination(
         }
     }
     let (socket, peer) = connected.context("no usable unicast destination")?;
-    let mut buffer = vec![0; 65507];
+    let header = packet::encode(peer, &[]);
     loop {
         tokio::select! {
             value = input.recv() => match value {
                 Some(packet) => { socket.send(&packet.bytes[packet.start..]).await?; }
                 None => return Ok(()),
             },
-            value = socket.recv(&mut buffer) => {
-                emit(&out, b'D', key.0, &packet::encode(peer, &buffer[..value?]));
-            },
+            result = receive(&socket, &header, &out, key.0) => result?,
             _ = tokio::time::sleep(Duration::from_secs(120)) => return Ok(()),
         }
     }
@@ -111,7 +132,9 @@ pub async fn run() -> Result<()> {
         }
         Ok::<_, std::io::Error>(())
     });
-    let mut stdin = tokio::io::stdin();
+    // Coalesce the frame length and body (and adjacent frames) into
+    // fewer blocking stdin reads. read_exact still owns framing and EOF.
+    let mut stdin = tokio::io::BufReader::new(tokio::io::stdin());
     let mut sessions: HashMap<Key, Session> = HashMap::new();
     let mut tasks = JoinSet::new();
     let mut probes = JoinSet::new();
@@ -134,7 +157,6 @@ pub async fn run() -> Result<()> {
         };
         while tasks.try_join_next().is_some() {}
         while probes.try_join_next().is_some() {}
-        sessions.retain(|_, s| !s.input.is_closed());
         let id = u32::from_be_bytes(frame[1..5].try_into()?);
         match frame[0] {
             b'P' if probes.len() < 4 => {
@@ -150,37 +172,46 @@ pub async fn run() -> Result<()> {
                     session.abort.abort();
                     false
                 } else {
-                    true
+                    !session.input.is_closed()
                 }
             }),
             b'D' if id != 0 => {
                 let decoded = packet::decode(&frame[5..]);
                 if let Ok((host, port, start)) = decoded {
                     let key = (id, host, port);
-                    if !sessions.contains_key(&key) && sessions.len() < 2048 {
-                        let (tx, rx) = mpsc::channel(8);
-                        let out = out.clone();
-                        let dns = dns.clone();
-                        let target = key.clone();
-                        let abort = tasks.spawn(async move {
-                            if destination(target, rx, out.clone(), dns).await.is_err() {
-                                emit(&out, b'E', id, b"UDP destination unavailable");
+                    // The hot path needs only the requested destination. Sweep
+                    // idle/failed entries on a capacity miss, not on every frame.
+                    let session =
+                        if let Some(s) = sessions.get(&key).filter(|s| !s.input.is_closed()) {
+                            s
+                        } else {
+                            if sessions.len() == 2048 {
+                                sessions.retain(|_, s| !s.input.is_closed());
+                                if sessions.len() == 2048 {
+                                    emit(&out, b'E', id, b"UDP destination limit reached");
+                                    continue;
+                                }
                             }
-                        });
-                        sessions.insert(key.clone(), Session { input: tx, abort });
-                    }
-                    if let Some(session) = sessions.get(&key) {
-                        if let Ok(permit) =
-                            budget.clone().try_acquire_many_owned(frame.len() as u32)
-                        {
-                            let _ = session.input.try_send(Datagram {
-                                bytes: frame,
-                                start: start + 5,
-                                _budget: permit,
+                            let (tx, rx) = mpsc::channel(8);
+                            let out = out.clone();
+                            let dns = dns.clone();
+                            let target = key.clone();
+                            let abort = tasks.spawn(async move {
+                                if destination(target, rx, out.clone(), dns).await.is_err() {
+                                    emit(&out, b'E', id, b"UDP destination unavailable");
+                                }
                             });
-                        }
-                    } else {
-                        emit(&out, b'E', id, b"UDP destination limit reached");
+                            sessions
+                                .entry(key)
+                                .insert_entry(Session { input: tx, abort })
+                                .into_mut()
+                        };
+                    if let Ok(permit) = budget.clone().try_acquire_many_owned(frame.len() as u32) {
+                        let _ = session.input.try_send(Datagram {
+                            bytes: frame,
+                            start: start + 5,
+                            _budget: permit,
+                        });
                     }
                 } else {
                     emit(&out, b'E', id, b"Invalid UDP datagram");

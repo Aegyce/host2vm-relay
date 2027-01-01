@@ -47,7 +47,7 @@ try:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as echo:
         echo.bind(('127.0.0.1', 0)); echo.settimeout(5)
         address = b'\0\0\0\1\x7f\0\0\1' + struct.pack('!H', echo.getsockname()[1])
-        for payload in (b'', b'hello', bytes(range(256)) * 255):
+        for payload in (b'', b'hello', bytes(range(256)) * 255 + bytes(range(227))):
             send(b'D', 2, address + payload)
             data, peer = echo.recvfrom(65535)
             assert data == payload
@@ -59,6 +59,18 @@ try:
         data, peer = echo.recvfrom(65535); assert data == b'domain'
         echo.sendto(data, peer)
         assert received.get(timeout=5) == b'D\0\0\0\3' + address + b'domain'
+        # Interleave ready sessions to catch stale bytes and crossed IDs.
+        pairs = {}
+        for i in range(10, 42):
+            send(b'D', i, address + bytes([i]))
+            data, peer = echo.recvfrom(32)
+            assert data == bytes([i])
+            pairs[peer] = i
+        assert len(pairs) == 32
+        for peer, i in pairs.items():
+            echo.sendto(bytes([i]) * i, peer)
+        expected = {struct.pack('!cI', b'D', i) + address + bytes([i]) * i for i in pairs.values()}
+        assert {received.get(timeout=5) for _ in pairs} == expected
         send(b'C', 2); send(b'C', 3)
         # Fragmented datagrams must never reach a destination socket.
         send(b'D', 4, b'\0\0\1' + address[3:] + b'invalid')

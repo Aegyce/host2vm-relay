@@ -8,8 +8,8 @@ internal static class ClashControlClient
 {
     public static HttpClient Open()
     {
-        var pipes = Directory.GetFiles(@"\\.\pipe\")
-            .Where(p => Path.GetFileName(p).StartsWith("verge-mihomo-production-", StringComparison.Ordinal)).ToArray();
+        var pipes = Directory.EnumerateFiles(@"\\.\pipe\", "verge-mihomo-production-*")
+            .Where(p => Path.GetFileName(p).StartsWith("verge-mihomo-production-", StringComparison.Ordinal)).Take(2).ToArray();
         if (pipes.Length != 1) throw new IOException("无法唯一确定 Clash Verge 控制接口，请确认 Clash 正在运行。");
         string name = Path.GetFileName(pipes[0]);
         return new HttpClient(new SocketsHttpHandler
@@ -27,6 +27,8 @@ internal static class ClashControlClient
     {
         using var response = await client.GetAsync(path, token);
         response.EnsureSuccessStatusCode();
-        return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token));
+        // GetAsync has already buffered and bounded the response. Parse it
+        // through the pooled stream overload instead of allocating another byte[].
+        return JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
     }
 }

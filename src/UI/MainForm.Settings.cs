@@ -7,6 +7,10 @@ public sealed partial class MainForm
     private void BuildSettings()
     {
         var page = PageContent("设置");
+        var sections = UiLayout.Actions();
+        sections.Name = "settingsSections";
+        sections.Margin = UiTheme.Spacing(0, 0, 0, 16);
+        UiLayout.Add(page, sections);
         UiLayout.Add(page, BuildScheduleSettings());
         UiLayout.Add(page, BuildCalendarSettings());
         var current = new TextBox { Name = "settingsFolder", ReadOnly = true, Text = Settings.Folder };
@@ -122,9 +126,21 @@ public sealed partial class MainForm
         UiLayout.Add(page, UiLayout.Card("运行与通知", "减少不必要的提示，并控制诊断记录的详细程度。",
             notifications, requestLogs,
             UiLayout.Pair(UiLayout.Field("自动重连间隔（秒）", reconnectDelay), UiLayout.Field("并发连接上限", connectionLimit)),
-            UiLayout.Help("默认 512，范围 64～2048。TCP 连接与 UDP 关联共用名额；达到上限时拒绝新请求。内存或虚拟机资源有限时可调低，下次连接生效。"),
+            UiLayout.Help("TCP 和 UDP 共用上限，达到上限后拒绝新请求。默认 512，可设为 64～2048，下次连接生效。"),
             UiLayout.Actions(saveBehavior), behaviorStatus));
-        UiLayout.Add(page, UiLayout.Help("设置保存在上方显示的当前配置目录，可通过“更改目录”迁移。Clash 规则文件由 Clash 单独管理，不随本配置迁移。"));
+        UiLayout.Add(page, UiLayout.Help(settings.Standalone ? "设置及分流规则保存在当前配置目录。独立组件按 Windows 用户管理。" : "设置保存在上方显示的当前配置目录，可通过“更改目录”迁移。Clash 规则文件由 Clash 单独管理，不随本配置迁移。"));
+        // Jump within the same form so pending edits and feedback stay intact.
+        foreach (var group in page.Controls.OfType<CardPanel>())
+        {
+            var jump = UiLayout.Button(group.AccessibleName!, 92);
+            jump.Click += (_, _) =>
+            {
+                var viewport = (PageScrollPanel)page.Parent!;
+                viewport.AutoScrollPosition = new Point(0, group.Top);
+                group.SelectNextControl(null, true, true, true, false);
+            };
+            sections.Controls.Add(jump);
+        }
         bool CanMoveProfile()
         {
             if (!busy && !wanted && session?.IsConnected != true) return true;

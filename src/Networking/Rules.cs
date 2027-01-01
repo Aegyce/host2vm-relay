@@ -13,30 +13,31 @@ public static class Rules
         {
             var value = raw.Trim();
             if (value.Length == 0 || value.StartsWith('#')) continue;
-            if (value.Contains(',')) throw new FormatException("请输入域名或 IP，不要输入 Clash 规则：" + value);
-            if (value.Contains('/'))
-            {
-                var parts = value.Split('/');
-                if (parts.Length != 2 || !IPAddress.TryParse(parts[0], out var address) ||
-                    !int.TryParse(parts[1], out int bits) || bits < 0 || bits > (address.AddressFamily == AddressFamily.InterNetwork ? 32 : 128))
-                    throw new FormatException("无效网段（不要输入网址或路径）：" + value);
-                result.Add((address.AddressFamily == AddressFamily.InterNetwork ? "IP-CIDR," : "IP-CIDR6,") + address + "/" + bits + ",no-resolve");
-            }
-            else if (IPAddress.TryParse(value, out var ip))
-            {
-                result.Add((ip.AddressFamily == AddressFamily.InterNetwork ? "IP-CIDR," + ip + "/32" : "IP-CIDR6," + ip + "/128") + ",no-resolve");
-            }
-            else
-            {
-                bool suffix = value.StartsWith("*.") || value.StartsWith("+.");
-                string domain = suffix ? value[2..] : value;
-                try { domain = new System.Globalization.IdnMapping().GetAscii(domain.TrimEnd('.')).ToLowerInvariant(); }
-                catch { throw new FormatException("无效域名：" + value); }
-                if (domain.Length > 253 || !domain.Contains('.') || domain.Split('.').Any(x => !Regex.IsMatch(x, "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")) || Regex.IsMatch(domain, "^[0-9.]+$"))
-                    throw new FormatException("无效域名或 IP：" + value);
-                result.Add((suffix ? "DOMAIN-SUFFIX," : "DOMAIN,") + domain);
-            }
+            result.Add(CompileTarget(value));
         }
         return result.Count == 0 ? "# No forwarding rules\n" : string.Join("\n", result.Distinct()) + "\n";
+    }
+
+    internal static string CompileTarget(string value)
+    {
+        if (value.Contains('\n') || value.Contains('\r')) throw new FormatException("每行只能填写一个目标。");
+        if (value.Contains(',')) throw new FormatException("请输入域名或 IP，不要输入 Clash 规则：" + value);
+        int slash = value.IndexOf('/');
+        if (IPAddress.TryParse(value.AsSpan(0, slash < 0 ? value.Length : slash), out var ip))
+        {
+            bool v4 = ip.AddressFamily == AddressFamily.InterNetwork;
+            int max = v4 ? 32 : 128, bits = max;
+            if (slash >= 0 && (!int.TryParse(value.AsSpan(slash + 1), out bits) || bits < 0 || bits > max))
+                throw new FormatException("无效网段（不要输入网址或路径）：" + value);
+            return (v4 ? "IP-CIDR," : "IP-CIDR6,") + ip + "/" + bits + ",no-resolve";
+        }
+        if (slash >= 0) throw new FormatException("无效网段（不要输入网址或路径）：" + value);
+        bool suffix = value.StartsWith("*.") || value.StartsWith("+.");
+        string domain = suffix ? value[2..] : value;
+        try { domain = new System.Globalization.IdnMapping().GetAscii(domain.TrimEnd('.')).ToLowerInvariant(); }
+        catch (ArgumentException) { throw new FormatException("无效域名：" + value); }
+        if (domain.Length > 253 || !domain.Contains('.') || domain.Split('.').Any(x => !Regex.IsMatch(x, "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")) || Regex.IsMatch(domain, "^[0-9.]+$"))
+            throw new FormatException("无效域名或 IP：" + value);
+        return (suffix ? "DOMAIN-SUFFIX," : "DOMAIN,") + domain;
     }
 }

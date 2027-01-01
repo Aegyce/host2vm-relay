@@ -83,14 +83,25 @@ internal sealed class RelaySocksServer : IDisposable
     {
         int size = kind switch { 1 => 4, 4 => 16, 3 => (await ReadAsync(stream, 1, token).ConfigureAwait(false))[0], _ => throw new IOException("Unsupported SOCKS address.") };
         if (size == 0) throw new IOException("Empty SOCKS address.");
-        byte[] rest = await ReadAsync(stream, size + 2, token).ConfigureAwait(false);
-        return kind == 3 ? new[] { kind, (byte)size }.Concat(rest).ToArray() : new[] { kind }.Concat(rest).ToArray();
+        int prefix = kind == 3 ? 2 : 1;
+        byte[] address = new byte[prefix + size + 2];
+        address[0] = kind;
+        if (kind == 3) address[1] = (byte)size;
+        await stream.ReadExactlyAsync(address.AsMemory(prefix), token).ConfigureAwait(false);
+        return address;
     }
-    private static string Host(byte[] address) => address[0] switch
+    private static byte[] WithAddress(byte[] header, byte[] address)
     {
-        1 => new IPAddress(address.AsSpan(1, 4)).ToString(),
-        4 => new IPAddress(address.AsSpan(1, 16)).ToString(),
-        3 => Encoding.ASCII.GetString(address, 2, address[1]),
+        byte[] packet = new byte[3 + address.Length];
+        header.AsSpan(0, 3).CopyTo(packet);
+        address.CopyTo(packet, 3);
+        return packet;
+    }
+    private static string Host(ReadOnlySpan<byte> address) => address[0] switch
+    {
+        1 => new IPAddress(address.Slice(1, 4)).ToString(),
+        4 => new IPAddress(address.Slice(1, 16)).ToString(),
+        3 => Encoding.ASCII.GetString(address.Slice(2, address[1])),
         _ => throw new IOException("Invalid address.")
     };
     private static byte[] Reply(byte code, int port = 0) => new byte[] { 5, code, 0, 1, 127, 0, 0, 1, (byte)(port >> 8), (byte)port };
@@ -99,7 +110,7 @@ internal sealed class RelaySocksServer : IDisposable
         // Diagnostic callbacks must never interrupt transport or expose payloads.
         try { log?.Invoke(message.Replace('\r', ' ').Replace('\n', ' ')); } catch { }
     }
-    private static string Destination(byte[] address) => Host(address) + ":" + BinaryPrimitives.ReadUInt16BigEndian(address.AsSpan(address.Length - 2));
+    private static string Destination(ReadOnlySpan<byte> address) => Host(address) + ":" + BinaryPrimitives.ReadUInt16BigEndian(address[^2..]);
     private async Task ServeAsync(TcpClient client)
     {
         string? target = null;
@@ -118,7 +129,8 @@ internal sealed class RelaySocksServer : IDisposable
                 byte[] request = await ReadAsync(stream, 4, token).ConfigureAwait(false);
                 if (request[0] != 5 || request[2] != 0) return;
                 byte[] address = await AddressAsync(stream, request[3], token).ConfigureAwait(false);
-                if (request[1] == 1 && Host(address).Equals(HealthHost, StringComparison.OrdinalIgnoreCase) && BinaryPrimitives.ReadUInt16BigEndian(address.AsSpan(address.Length - 2)) == 80)
+                if (request[1] == 1 && address[0] == 3 && BinaryPrimitives.ReadUInt16BigEndian(address.AsSpan(address.Length - 2)) == 80
+                    && Host(address).Equals(HealthHost, StringComparison.OrdinalIgnoreCase))
                 {
                     await stream.WriteAsync(Reply(0), token).ConfigureAwait(false); await HealthAsync(stream, token).ConfigureAwait(false); return;
                 }
@@ -151,11 +163,11 @@ internal sealed class RelaySocksServer : IDisposable
                     await remote.ConnectAsync(IPAddress.Loopback, state.Port, token).ConfigureAwait(false);
                     var tunnel = remote.GetStream();
                     await RelayCoreProcess.AuthenticateAsync(tunnel, upstreamCapability, token).ConfigureAwait(false);
-                    await tunnel.WriteAsync(new byte[] { 5, 1, 0 }.Concat(address).ToArray(), token).ConfigureAwait(false);
+                    await tunnel.WriteAsync(WithAddress(request, address), token).ConfigureAwait(false);
                     byte[] header = await ReadAsync(tunnel, 4, token).ConfigureAwait(false);
                     if (header[0] != 5 || header[2] != 0) throw new IOException("Invalid upstream SOCKS response.");
                     byte[] bound = await AddressAsync(tunnel, header[3], token).ConfigureAwait(false);
-                    await stream.WriteAsync(header[..3].Concat(bound).ToArray(), token).ConfigureAwait(false);
+                    await stream.WriteAsync(WithAddress(header, bound), token).ConfigureAwait(false);
                     if (header[1] != 0) { Trace("TCP 转发失败：" + target + "，上游 SOCKS 状态 " + header[1]); return; }
                     Trace("TCP 已建立虚拟机转发：" + target);
                     tokenSource.CancelAfter(Timeout.InfiniteTimeSpan);
@@ -183,36 +195,25 @@ internal sealed class RelaySocksServer : IDisposable
         // Mihomo unified-delay sends a second HEAD over the same SOCKS stream.
         // Bound both header size and request count; the caller's deadline also
         // limits idle connections. Reevaluate health for every request.
-        byte[] one = new byte[1];
+        byte[] buffer = new byte[8192];
+        int buffered = 0;
         for (int count = 0; count < 16; count++)
         {
-            using var request = new MemoryStream();
-            bool complete = false;
-            while (request.Length < 8192)
+            int scan = 0, end;
+            while ((end = buffer.AsSpan(scan, buffered - scan).IndexOf("\r\n\r\n"u8)) < 0)
             {
-                if (await stream.ReadAsync(one, token).ConfigureAwait(false) == 0) return;
-                request.WriteByte(one[0]);
-                if (request.Length >= 4 && request.GetBuffer().AsSpan((int)request.Length - 4, 4).SequenceEqual("\r\n\r\n"u8))
-                { complete = true; break; }
+                if (buffered == buffer.Length) return;
+                // A delimiter can straddle two reads. Recheck at most its first three bytes.
+                scan = Math.Max(0, buffered - 3);
+                int read = await stream.ReadAsync(buffer.AsMemory(buffered), token).ConfigureAwait(false);
+                if (read == 0) return;
+                buffered += read;
             }
-            if (!complete) return;
-            string[] lines = Encoding.ASCII.GetString(request.ToArray()).Split("\r\n", StringSplitOptions.None);
-            string[] first = lines[0].Split(' ');
-            if (first.Length != 3 || (first[0] != "HEAD" && first[0] != "GET")) return;
-            bool close = first[2] != "HTTP/1.1" || count == 15;
-            foreach (string header in lines.Skip(1))
-            {
-                int colon = header.IndexOf(':');
-                if (colon < 0) continue;
-                string name = header[..colon].Trim(), value = header[(colon + 1)..].Trim();
-                // Only bodyless probes are supported. Never parse a body as the
-                // next request or leave bytes that corrupt connection reuse.
-                if (name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase) ||
-                    (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) && value != "0")) return;
-                if (name.Equals("Connection", StringComparison.OrdinalIgnoreCase) &&
-                    value.Split(',').Any(v => v.Trim().Equals("close", StringComparison.OrdinalIgnoreCase))) close = true;
-            }
-            bool healthy = first[1] == "/tcp" ? TcpHealthy : first[1] == "/udp" && UdpHealthy;
+            int consumed = scan + end + 4;
+            bool close = count == 15;
+            if (!ParseProbe(buffer.AsSpan(0, consumed), ref close, out bool healthy)) return;
+            buffered -= consumed;
+            buffer.AsSpan(consumed, buffered).CopyTo(buffer);
             byte[] response = Encoding.ASCII.GetBytes("HTTP/1.1 " + (healthy ? "204 No Content" : "503 Unavailable") +
                 "\r\nContent-Length: 0\r\nConnection: " + (close ? "close" : "keep-alive") + "\r\n\r\n");
             await stream.WriteAsync(response, token).ConfigureAwait(false);
@@ -220,11 +221,43 @@ internal sealed class RelaySocksServer : IDisposable
         }
     }
 
-    private static bool ValidDatagram(byte[] packet)
+    // The caller has already found CRLF CRLF. Skip unknown headers in-place.
+    private bool ParseProbe(ReadOnlySpan<byte> request, ref bool close, out bool healthy)
     {
-        if (packet.Length < 7 || packet.Length > 65769 || packet[0] != 0 || packet[1] != 0 || packet[2] != 0) return false;
-        int addressEnd = packet[3] switch { 1 => 8, 4 => 20, 3 => packet[4] == 0 ? int.MaxValue : 5 + packet[4], _ => int.MaxValue };
-        return addressEnd <= packet.Length - 2 && packet.Length - addressEnd - 2 <= 65507 && BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(addressEnd, 2)) != 0;
+        healthy = false;
+        int end = request.IndexOf("\r\n"u8);
+        string[] first = Encoding.ASCII.GetString(request[..end]).Split(' ');
+        if (first.Length != 3 || first[0] is not ("HEAD" or "GET")) return false;
+        close |= first[2] != "HTTP/1.1";
+        while (true)
+        {
+            request = request[(end + 2)..];
+            end = request.IndexOf("\r\n"u8);
+            if (end <= 0) break;
+            var header = request[..end];
+            int colon = header.IndexOf((byte)':');
+            if (colon < 0) continue;
+            var name = header[..colon].Trim(" \t\r\n\v\f"u8);
+            var value = header[(colon + 1)..].Trim(" \t\r\n\v\f"u8);
+            if (Ascii.EqualsIgnoreCase(name, "Transfer-Encoding"u8) ||
+                (Ascii.EqualsIgnoreCase(name, "Content-Length"u8) && !value.SequenceEqual("0"u8))) return false;
+            if (Ascii.EqualsIgnoreCase(name, "Connection"u8) && Encoding.ASCII.GetString(value).Split(',')
+                .Any(v => v.Trim().Equals("close", StringComparison.OrdinalIgnoreCase))) close = true;
+        }
+        healthy = first[1] == "/tcp" ? TcpHealthy : first[1] == "/udp" && UdpHealthy;
+        return true;
+    }
+
+    internal static bool ValidDatagram(byte[] packet, out int addressLength)
+    {
+        addressLength = 0;
+        if (packet.Length < 7 || packet[0] != 0 || packet[1] != 0 || packet[2] != 0) return false;
+        int end = packet[3] switch { 1 => 8, 4 => 20, 3 when packet[4] > 0 => 5 + packet[4], _ => 0 };
+        if (end == 0 || packet.Length - end - 2 is < 0 or > 65507 || BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(end)) == 0) return false;
+        // Keep the same printable ASCII domain contract as vm-agent/packet.rs.
+        if (packet[3] == 3 && packet.AsSpan(5, packet[4]).ContainsAnyExceptInRange((byte)33, (byte)126)) return false;
+        addressLength = end + 2 - 3;
+        return true;
     }
     private async Task UdpAsync(TcpClient control, UdpTunnel tunnel, int expectedPort, CancellationToken token)
     {
@@ -245,7 +278,7 @@ internal sealed class RelaySocksServer : IDisposable
                 while (!stop.IsCancellationRequested)
                 {
                     UdpReceiveResult incoming = await socket.ReceiveAsync(stop.Token).ConfigureAwait(false);
-                    if (!incoming.RemoteEndPoint.Address.Equals(IPAddress.Loopback) || !ValidDatagram(incoming.Buffer)) continue;
+                    if (!incoming.RemoteEndPoint.Address.Equals(IPAddress.Loopback) || !ValidDatagram(incoming.Buffer, out int addressLength)) continue;
                     var expected = Volatile.Read(ref peer);
                     if (expected is not null && !expected.Equals(incoming.RemoteEndPoint)) continue;
                     Interlocked.CompareExchange(ref peer, incoming.RemoteEndPoint, null);
@@ -254,8 +287,9 @@ internal sealed class RelaySocksServer : IDisposable
                     {
                         stop.CancelAfter(udpIdleTimeout);
                         // Log the first datagram per destination, not every packet.
-                        string destination = Destination(incoming.Buffer[3..(incoming.Buffer[3] == 1 ? 10 : incoming.Buffer[3] == 4 ? 22 : 7 + incoming.Buffer[4])]);
-                        if (reportedTargets.Count < 128 && reportedTargets.Add(destination))
+                        if (reportedTargets.Count >= 128) continue;
+                        string destination = Destination(incoming.Buffer.AsSpan(3, addressLength));
+                        if (reportedTargets.Add(destination))
                             Trace("UDP 已提交虚拟机转发：" + destination);
                     }
                 }
@@ -267,7 +301,7 @@ internal sealed class RelaySocksServer : IDisposable
                     try
                     {
                         var destination = Volatile.Read(ref peer);
-                        if (destination is null || !ValidDatagram(packet)) continue;
+                        if (destination is null || !ValidDatagram(packet, out _)) continue;
                         await socket.SendAsync(packet, destination, stop.Token).ConfigureAwait(false);
                         stop.CancelAfter(udpIdleTimeout);
                     }

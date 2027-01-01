@@ -153,11 +153,17 @@ public sealed partial class MainForm
             enableUdp.Checked = originalUdp;
             audit.Check(ProcessCmdKey(ref keyboard, Keys.Alt | Keys.D0) && pages.SelectedIndex == OverviewPage,
                 "Alt+0 returns to overview");
+            audit.Check(modeButton.Visible && modeButton.Text.Contains("切换") && modeButton.AccessibleName!.Contains(ModeName),
+                "sidebar identifies the current mode and offers switching");
             VerifyPageTransition(audit);
             audit.Check(AutoScaleMode == AutoScaleMode.Dpi && Font.Unit == GraphicsUnit.Point, "readable DPI-aware form");
             host.Name = "host"; user.Name = "user"; secret.Name = "secret"; keyPath.Name = "keyPath";
             ruleText.Name = "rules"; port.Name = "sshPort"; socksPort.Name = "socksPort";
             wanted = true; SetConnectionControls(true);
+            string oldFeedback = feed.Text;
+            modeButton.PerformClick();
+            audit.Check(!ReloadMode && feed.Text.Contains("断开"), "mode switch requires disconnection");
+            feed.Text = oldFeedback;
             audit.Check(!quickConnect.Enabled && quickDisconnect.Enabled && !connect.Enabled && disconnect.Enabled,
                 "both pages expose the same connected actions");
             SetConnectionControls(false);
@@ -166,6 +172,14 @@ public sealed partial class MainForm
             wanted = false; SetConnectionControls(false);
             audit.Check(Math.Abs(UiLayout.BaseFontPoints - (float)settings.FontSizePoints) < .01F && Math.Abs(UiTheme.ContentScale - .8F * settings.UiScalePercent / 100F) < .01F, "saved content scale and independent font size are applied");
             SelectPage(SettingsPage); UiAcceptance.Settle(this);
+            var sections = pages.Pages[SettingsPage].Controls.Find("settingsSections", true).Single();
+            var jumps = sections.Controls.OfType<Button>().ToList();
+            jumps.Last().PerformClick();
+            UiAcceptance.Settle(this);
+            var viewport = pages.Pages[SettingsPage].Controls.Find("pageScroll", true).OfType<PageScrollPanel>().Single();
+            audit.Check(viewport.AutoScrollPosition.Y < 0 || !viewport.VerticalScroll.Visible,
+                "settings shortcuts reveal the last section");
+            viewport.ResetScroll();
             VerifyScheduleForTest(audit.Check);
             var folderField = pages.Pages[SettingsPage].Controls.Find("settingsFolder", true).OfType<TextBox>().Single();
             var capacityField = pages.Pages[SettingsPage].Controls.Find("concurrentConnectionLimit", true).OfType<NumericUpDown>().Single();
@@ -213,7 +227,9 @@ public sealed partial class MainForm
             pages.Pages[LogPage].Controls.Find("clearLog", true).OfType<Button>().Single().PerformClick();
             audit.Check(journal.Snapshot().Length == 0 && settings.Host == previousHost && settings.Rules == savedRules, "clear log preserves connection and rule settings");
             VerifyLogActions(audit);
+            audit.Check(logTimer.Enabled, "visible log view refreshes");
             SelectPage(OverviewPage);
+            audit.Check(!logTimer.Enabled, "no log refresh timer while another page is selected");
             int startDpi = DeviceDpi; var fonts = UiAcceptance.FontBaseline(this);
             audit.ApplyDpi(this, audit.TargetDpi); audit.VerifyFontScaling(fonts, startDpi, audit.TargetDpi);
             if (Environment.GetCommandLineArgs().Contains("--compact"))
@@ -356,7 +372,15 @@ public sealed partial class MainForm
         SelectPage(ConnectionPage);
         if (PageFade.AnimationAllowed)
         {
-            audit.Check(pages.IsTransitioning, "page switch starts a short fade");
+            if (cover.SkippedSlowCapture)
+            {
+                audit.Check(!cover.Visible && !pages.IsTransitioning && host.Visible,
+                    "an over-budget capture leaves the new page accessible without a cover");
+                // Test the renderer separately when the real navigation deliberately
+                // skipped animation. Keep the regular 80 ms cap on every page switch.
+                cover.Start(pages.Pages[ConnectionPage], captureBudgetMs: 1000);
+            }
+            audit.Check(pages.IsTransitioning, "captured page starts a short fade");
             UiAcceptance.Settle(this);
             audit.Check(cover.PaintCount >= 2, "fade paints multiple progressive frames");
         }

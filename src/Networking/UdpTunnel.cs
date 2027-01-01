@@ -98,25 +98,27 @@ internal sealed class UdpTunnel : IDisposable
     {
         try
         {
-            byte[] size = new byte[4];
+            byte[] size = new byte[4], frame = new byte[2048];
             while (!stopped.IsCancellationRequested)
             {
                 await output.ReadExactlyAsync(size, stopped.Token).ConfigureAwait(false); int count = BinaryPrimitives.ReadInt32BigEndian(size);
                 if (count < 5 || count > MaxFrame) throw new IOException("无效 UDP 中继帧。");
-                byte[] frame = new byte[count]; await output.ReadExactlyAsync(frame, stopped.Token).ConfigureAwait(false);
-                uint id = BinaryPrimitives.ReadUInt32BigEndian(frame.AsSpan(1)); byte[] body = frame[5..];
+                // One reader owns the scratch buffer. Only queued datagrams outlive this iteration.
+                if (frame.Length < count) frame = new byte[Math.Min(MaxFrame, Math.Max(count, frame.Length * 2))];
+                await output.ReadExactlyAsync(frame.AsMemory(0, count), stopped.Token).ConfigureAwait(false);
+                uint id = BinaryPrimitives.ReadUInt32BigEndian(frame.AsSpan(1));
                 switch ((char)frame[0])
                 {
                     case 'H':
-                        if (Encoding.ASCII.GetString(body) != "Host2VMRelay-UDP/1") throw new IOException("不支持的 UDP 组件版本。");
+                        if (!frame.AsSpan(5, count - 5).SequenceEqual("Host2VMRelay-UDP/1"u8)) throw new IOException("不支持的 UDP 组件版本。");
                         ready.TrySetResult(true); break;
                     case 'R':
-                        if (probes.TryGetValue(id, out var probe) && body.AsSpan().SequenceEqual(probe.Nonce)) probe.Result.TrySetResult(true);
+                        if (probes.TryGetValue(id, out var probe) && frame.AsSpan(5, count - 5).SequenceEqual(probe.Nonce)) probe.Result.TrySetResult(true);
                         break;
                     case 'D':
-                        if (receivers.TryGetValue(id, out var receive)) receive(body);
+                        if (receivers.TryGetValue(id, out var receive)) receive(frame[5..count]);
                         break;
-                    case 'E': LastError = Encoding.UTF8.GetString(body.AsSpan(0, Math.Min(body.Length, 256))); break;
+                    case 'E': LastError = Encoding.UTF8.GetString(frame, 5, Math.Min(count - 5, 256)); break;
                     default: throw new IOException("未知 UDP 中继消息。");
                 }
             }

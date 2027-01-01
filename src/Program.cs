@@ -13,6 +13,12 @@ internal static class Program
         bool startupCheck = args.Contains("--startup-check");
         bool smoke = args.Contains("--smoke") || startupCheck;
         using var mutex = new Mutex(true, smoke ? "Local\\Host2VMRelay.Smoke" : "Local\\Host2VMRelay.Desktop", out bool first);
+        bool adminRestart = args.Contains("--restart-admin") && !smoke;
+        if (!first && adminRestart)
+        {
+            try { first = mutex.WaitOne(TimeSpan.FromSeconds(15)); }
+            catch (AbandonedMutexException) { first = true; }
+        }
         if (!first) { if (smoke) Environment.ExitCode = 1; else if (!args.Contains("--startup")) MessageBox.Show("应用已在运行，请从系统托盘打开。", "Host2VMRelay"); return; }
         string? smokeOutput = smoke ? Path.GetFullPath(args.Last()) : null;
         try
@@ -27,7 +33,7 @@ internal static class Program
             if (!smoke) Settings.InitializeLocation();
             UiTheme.Configure(Settings.Load(), smoke && args.Contains("--light") ? false :
                 smoke && args.Contains("--dark") ? true : null);
-            if (!smoke) { RunDesktop(mutex); return; }
+            if (!smoke) { RunDesktop(mutex, adminRestart); return; }
             using var form = new MainForm();
             if (startupCheck) form.CheckStartup(smokeOutput!);
             else if (smoke)
@@ -62,17 +68,19 @@ internal static class Program
         }
     }
 
-    private static void RunDesktop(Mutex mutex)
+    private static void RunDesktop(Mutex mutex, bool show)
     {
+        DuplexRelay.ConfigureWorkers();
         _ = Task.Run(() => new UpdateCache(UpdateCache.DefaultRoot).Cleanup());
         string? launchError = null;
         while (true)
         {
             PreparedInstaller? installer;
-            using (var form = new MainForm(startHidden: launchError is null && Settings.Load().SilentStart))
+            using (var form = new MainForm(startHidden: !show && launchError is null && Settings.Load().SilentStart))
             {
                 if (launchError is not null) form.Shown += (_, _) => form.ShowUpdateError(launchError);
                 Application.Run(form);
+                if (form.ReloadMode) { show = true; continue; }
                 installer = form.PendingInstaller;
             }
             if (installer is null) return;

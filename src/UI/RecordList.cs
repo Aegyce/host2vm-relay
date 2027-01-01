@@ -1,6 +1,6 @@
 namespace Host2VMRelay;
 
-internal sealed record DisplayRow(int Id, string Value, string Kind, string Time = "", Color? Tone = null)
+internal sealed record DisplayRow(int Id, string Value, string Kind, string Time = "", Color? Tone = null, string? Source = null)
 {
     public override string ToString() => $"{Time}  {Kind}  {Value}".Trim();
 }
@@ -29,7 +29,7 @@ internal sealed class RecordList : ListBox
     }
     protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); UpdateHeight(); }
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); UpdateHeight(); }
-    private void UpdateHeight() => ItemHeight = Math.Max(Font.Height + UiTheme.Px(this, 8), UiTheme.Px(this, rules ? 40 : 35));
+    private void UpdateHeight() => ItemHeight = Math.Max(Font.Height + UiTheme.Px(this, 8), UiTheme.Px(this, rules ? 43 : 37));
     public void ScrollTo(int index)
     {
         TopIndex = index;
@@ -75,7 +75,7 @@ internal sealed class RecordList : ListBox
         int Px(int value) => UiTheme.Px(this, value);
         Color primary = selected && SystemInformation.HighContrast ? SystemColors.HighlightText : UiTheme.Ink;
         Color muted = selected && SystemInformation.HighContrast ? primary : UiTheme.Muted;
-        int first = Px(rules ? 65 : 108), last = Px(rules ? 146 : 70);
+        int first = Px(rules ? 65 : 108), last = Px(rules ? 146 : 82);
         const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         void Cell(string text, int x, int width, Color color)
@@ -109,9 +109,18 @@ internal sealed class RecordList : ListBox
         else
         {
             Cell(row?.Time ?? "时间", Px(12), first - Px(14), muted);
-            Cell(row?.Kind ?? "级别", first, last, row?.Tone ?? muted);
+            if (row is null) Cell("级别", first, last, muted);
+            else
+            {
+                int d = Math.Max(4, Px(7));
+                using var dot = new SolidBrush(row.Tone ?? muted);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.FillEllipse(dot, first, bounds.Y + (bounds.Height - d) / 2, d, d);
+                Cell(row.Kind, first + Px(14), last - Px(14), row.Tone ?? muted);
+            }
             Cell(row?.Value ?? "事件", first + last, bounds.Width - first - last - Px(6), row is null ? muted : primary);
         }
+        if (!rules && row is not null) return;
         using var line = new Pen(UiTheme.Separator);
         g.DrawLine(line, 0, bounds.Bottom - 1, bounds.Width, bounds.Bottom - 1);
     }
@@ -139,19 +148,33 @@ internal sealed class RecordList : ListBox
         Empty.Visible = false;
         return group;
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint window, uint message, nint count, nint bytes);
+
     public DisplayRow[] Selection => SelectedItems.Cast<DisplayRow>().ToArray();
-    public void Replace(DisplayRow[] rows, string empty, bool follow = false)
+    public void Replace(DisplayRow[] rows, string empty, bool follow = false, int discard = -1)
     {
         hover = -1;
         BeginUpdate();
         try
         {
-            Items.Clear();
+            if (discard < 0) Items.Clear();
+            else for (int i = 0; i < discard; i++) Items.RemoveAt(0);
+            // Let the native list reserve its backing storage once for large drafts.
+            if (rules && rows.Length >= 512)
+            {
+                scroll.Visible = true;
+                if (IsHandleCreated)
+                {
+                    long chars = rows.Sum(row => (long)row.Value.Length + row.Kind.Length + 4);
+                    SendMessageW(Handle, 0x01A8 /* LB_INITSTORAGE */, rows.Length, (int)Math.Min(chars * 2, int.MaxValue));
+                }
+            }
             Items.AddRange(rows);
-            scroll.Visible = rows.Length > 0;
+            scroll.Visible = Items.Count > 0;
             Empty.Text = empty;
-            Empty.Visible = rows.Length == 0;
-            if (rows.Length > 0) TopIndex = follow ? Math.Max(0, rows.Length - Math.Max(1, ClientSize.Height / ItemHeight)) : 0;
+            Empty.Visible = Items.Count == 0;
+            if (Items.Count > 0) TopIndex = follow ? Math.Max(0, Items.Count - Math.Max(1, ClientSize.Height / ItemHeight)) : 0;
         }
         finally { EndUpdate(); scroll.QueueFit(); }
     }
