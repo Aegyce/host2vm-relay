@@ -4,19 +4,38 @@ namespace Host2VMRelay;
 
 public sealed partial class MainForm
 {
-    private TableLayoutPanel PageContent(string title)
+    private TableLayoutPanel PageContent(string title, Control? footer = null)
     {
         var page = new Panel { Text = title, AccessibleName = title, AccessibleRole = AccessibleRole.Pane,
-            BackColor = UiTheme.Canvas, Padding = UiTheme.Spacing(2, 2, 10, 2) };
+            BackColor = UiTheme.Canvas, Padding = UiTheme.Spacing(0, 0, 6, 2) };
         var stack = UiLayout.Stack(); stack.BackColor = UiTheme.Canvas;
-        page.Controls.Add(new PageScrollPanel(stack)); pages.AddPage(page); return stack;
+        page.Controls.Add(new PageScrollPanel(stack));
+        if (footer is not null) page.Controls.Add(footer);
+        pages.AddPage(page);
+        return stack;
     }
     private void BuildConnection()
     {
-        var page = PageContent("连接");
+        var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 3, RowCount = 1,
+            Padding = UiTheme.Spacing(0, 14, 0, 0) };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var hint = UiLayout.Help("连接时保存配置。首次连接请核对服务器指纹。");
+        hint.Dock = DockStyle.None;
+        hint.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        hint.Margin = UiTheme.Spacing(0, 0, 12, 0);
+        footer.Controls.Add(hint, 0, 0);
+        footer.Controls.Add(disconnect, 1, 0);
+        connect.Margin = UiTheme.Spacing(0, 4, 0, 4);
+        footer.Controls.Add(connect, 2, 0);
+        var page = PageContent("虚拟机配置", footer);
         host.PlaceholderText = "例如 192.168.229.10"; user.PlaceholderText = "虚拟机登录用户名";
         auth.Items.AddRange(new object[] { "密码登录", "私钥登录" }); secret.UseSystemPasswordChar = true;
-        var passwordField = UiLayout.Field("密码", secret);
+        var secretTitle = UiLayout.Help("密码");
+        var secretHint = UiLayout.Help("");
+        var passwordField = UiLayout.Row("密码", secretHint, new EntryFrame(secret), input: true, titleLabel: secretTitle);
         var keys = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
         keys.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); keys.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         keys.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -29,26 +48,24 @@ public sealed partial class MainForm
             if (dialog.ShowDialog(this) == DialogResult.OK) keyPath.Text = dialog.FileName;
         };
         keys.Controls.Add(keyFrame, 0, 0); keys.Controls.Add(browse, 1, 0); keyControls = keys;
-        var keyField = UiLayout.Field("私钥文件", keys, frame: false);
+        var keyField = UiLayout.Row("私钥文件", UiLayout.Help("选择本机上的 SSH 私钥"), keys, input: true);
         auth.SelectedIndexChanged += (_, _) =>
         {
             keyField.Visible = auth.SelectedIndex == 1; keys.Enabled = auth.SelectedIndex == 1 && !busy && session?.IsConnected != true;
-            passwordField.Controls.OfType<Label>().First().Text = auth.SelectedIndex == 1 ? "私钥口令（没有可留空）" : "密码";
-            secret.AccessibleName = auth.SelectedIndex == 1 ? "私钥口令" : "密码";
+            secretTitle.Text = secret.AccessibleName = passwordField.AccessibleName = auth.SelectedIndex == 1 ? "私钥口令" : "密码";
+            secretHint.Text = auth.SelectedIndex == 1 ? "私钥未加密时可留空" : "使用虚拟机账户的登录密码";
         };
-        var identity = UiLayout.Card("SSH 连接", "填写虚拟机的地址与登录信息。",
-            UiLayout.Pair(UiLayout.Field("虚拟机地址", host), UiLayout.Field("SSH 端口", port), 72),
-            UiLayout.Pair(UiLayout.Field("用户名", user), UiLayout.Field("认证方式", auth)),
-            keyField, passwordField, UiLayout.Actions(connect, disconnect), connectionLoad, scheduleOverview);
-        UiLayout.Add(page, identity);
-        var preferences = UiLayout.Stack(); preferences.Margin = UiTheme.Spacing(0, 4, 0, 0);
-        remember.Margin = UiTheme.Spacing(0, 4, 0, 10); retry.Margin = UiTheme.Spacing(0, 4, 0, 10);
-        UiLayout.Add(preferences, remember); remember.Dock = DockStyle.None;
-        UiLayout.Add(preferences, retry); retry.Dock = DockStyle.None;
-        UiLayout.Add(preferences, enableUdp); enableUdp.Dock = DockStyle.None;
-        UiLayout.Add(page, UiLayout.Card("隧道偏好", "凭据仅当前 Windows 用户可解密。保存目录可在“设置”中更改。",
-            UiLayout.Pair(UiLayout.Field("本机 SOCKS5 端口", socksPort), preferences, 45)));
-        UiLayout.Add(page, UiLayout.Help("首次连接请核对服务器指纹。关闭窗口后连接保留在托盘，退出应用才会停止隧道。"));
+        UiLayout.Add(page, UiLayout.InputRow("虚拟机地址", "IPv4 或 IPv6 地址", host));
+        UiLayout.Add(page, UiLayout.InputRow("登录用户", "虚拟机上的 SSH 用户名", user));
+        UiLayout.Add(page, UiLayout.InputRow("SSH 端口", "默认端口为 22", port));
+        UiLayout.Add(page, UiLayout.InputRow("认证方式", "使用密码或 SSH 私钥", auth));
+        UiLayout.Add(page, keyField);
+        UiLayout.Add(page, passwordField);
+        var tunnelHeading = UiLayout.Heading("隧道偏好", 16);
+        tunnelHeading.Margin = UiTheme.Spacing(0, 22, 0, 14);
+        UiLayout.Add(page, tunnelHeading);
+        UiLayout.Add(page, UiLayout.InputRow("本机 SOCKS5 端口", "Clash 通过此端口接入中继", socksPort));
+        UiLayout.Add(page, UiLayout.Card("连接选项", "已保存的凭据仅当前 Windows 用户可解密。", remember, retry, enableUdp));
         var copyExecutionCommand = UiLayout.Button("复制关闭命令", 170);
         var executionFeedback = UiLayout.Help(VmExecutionGuide.Recovery);
         copyExecutionCommand.Click += (_, _) =>
@@ -78,9 +95,11 @@ public sealed partial class MainForm
                 int count = Rules.Compile(ruleText.Text).Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(line => !line.TrimStart().StartsWith('#'));
                 summary.Text = $"{count} 条规则 · " + (dirty ? "有未保存的更改" : "已保存"); summary.ForeColor = dirty ? UiTheme.Accent : UiTheme.Muted;
             }
-            catch (FormatException) { summary.Text = "规则格式待修正 · 保存时将显示具体原因"; summary.ForeColor = Color.FromArgb(150, 90, 30); }
+            catch (FormatException) { summary.Text = "规则格式待修正 · 保存时将显示具体原因"; summary.ForeColor = UiTheme.Warning; }
+            rulesSummary.Text = summary.Text;
             copyRules.Enabled = ruleText.TextLength > 0;
         }
+        UpdateSummary();
         ruleText.TextChanged += (_, _) => UpdateSummary();
         saveRules.Click += (_, _) =>
         {

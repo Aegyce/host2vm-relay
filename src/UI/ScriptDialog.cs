@@ -31,6 +31,7 @@ internal sealed class ScriptDialog : Form
         Font = UiLayout.BodyFont(); ForeColor = UiTheme.Ink; BackColor = UiTheme.Canvas;
         AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
         Text = "Host2VMRelay — 脚本工作区"; ClientSize = UiTheme.Size(1100, 780); MinimumSize = UiTheme.Size(UiLayout.MinimumWindow.Width, UiLayout.MinimumWindow.Height);
+        if (!embedded) HandleCreated += (_, _) => UiTheme.ApplyCaption(this);
         StartPosition = FormStartPosition.CenterParent; UpdateIcon(96);
         if (embedded) { TopLevel = false; FormBorderStyle = FormBorderStyle.None; MinimumSize = Size.Empty; Dock = DockStyle.Fill; }
         var root = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 6, Padding = UiTheme.Spacing(22), Margin = Padding.Empty };

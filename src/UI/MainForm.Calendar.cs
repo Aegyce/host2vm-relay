@@ -14,7 +14,7 @@ public sealed partial class MainForm
 
     private Control BuildCalendarSettings()
     {
-        var enabled = new CheckBox { Name = "calendarAutoUpdate", Text = "每月自动更新日历", AutoSize = true, Checked = settings.CalendarUpdate.Enabled };
+        var enabled = new SettingSwitch { Name = "calendarAutoUpdate", Text = "每月自动更新日历", AutoSize = true, Checked = settings.CalendarUpdate.Enabled };
         var day = new NumericUpDown { Name = "calendarUpdateDay", Minimum = 1, Maximum = 31, Value = settings.CalendarUpdate.Day };
         var start = new DateTimePicker { Name = "calendarUpdateStart", Format = DateTimePickerFormat.Custom,
             CustomFormat = "HH:mm", ShowUpDown = true, Value = DateTime.Today.Add(settings.CalendarUpdate.Start.ToTimeSpan()) };

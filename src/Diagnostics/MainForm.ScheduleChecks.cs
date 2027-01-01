@@ -75,8 +75,8 @@ public sealed partial class MainForm
             ApplyScheduleAsync().GetAwaiter().GetResult();
             check(!wanted && ScheduleBlocksConnection, "overnight window end restores the automatic connection restriction");
             busy = false;
-            var start = pages.Pages[4].Controls.Find("scheduleStart", true).OfType<DateTimePicker>().Single();
-            var end = pages.Pages[4].Controls.Find("scheduleEnd", true).OfType<DateTimePicker>().Single();
+            var start = pages.Pages[SettingsPage].Controls.Find("scheduleStart", true).OfType<DateTimePicker>().Single();
+            var end = pages.Pages[SettingsPage].Controls.Find("scheduleEnd", true).OfType<DateTimePicker>().Single();
             check(start.CustomFormat == "HH:mm" && end.CustomFormat == "HH:mm" && start.ShowUpDown && end.ShowUpDown,
                 "schedule exposes keyboard-editable 24-hour start and end pickers");
         }

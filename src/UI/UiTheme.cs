@@ -7,8 +7,10 @@ internal static class UiTheme
     public static float ContentScale { get; private set; } = 0.8F;
     public static float SpacingScale => 0.75F * ContentScale;
     public static float FontPoints { get; private set; } = 9F;
-    public static void Configure(Settings settings)
+    public static bool Dark { get; private set; }
+    public static void Configure(Settings settings, bool? dark = null)
     {
+        Dark = !SystemInformation.HighContrast && (dark ?? TrayMenu.UsesDarkTheme());
         ContentScale = 0.8F * settings.UiScalePercent / 100F;
         FontPoints = (float)settings.FontSizePoints;
     }
@@ -24,15 +26,43 @@ internal static class UiTheme
             _ => throw new ArgumentException("Spacing needs one or four values.")
         };
     }
-    public static Color Canvas => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(246, 247, 249);
-    public static Color Sidebar => SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(236, 239, 241);
-    public static Color Surface => SystemInformation.HighContrast ? SystemColors.Window : Color.White;
-    public static Color Field => SystemInformation.HighContrast ? SystemColors.Window : Color.FromArgb(247, 248, 250);
-    public static Color Ink => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(31, 38, 43);
-    public static Color Muted => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(91, 101, 110);
-    public static Color Line => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(222, 227, 230);
-    public static Color Accent => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(24, 105, 86);
-    public static Color Selection => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(216, 231, 225);
+    private static Color Tone(int light, int dark, Color contrast) =>
+        SystemInformation.HighContrast ? contrast : Color.FromArgb(unchecked((int)0xff000000) | (Dark ? dark : light));
+    public static Color Canvas => Tone(0xf3f3f3, 0x202020, SystemColors.Window);
+    public static Color Sidebar => Canvas;
+    public static Color Surface => Tone(0xffffff, 0x2b2b2b, SystemColors.Window);
+    public static Color Field => Tone(0xfafafa, 0x373737, SystemColors.Window);
+    public static Color Ink => Tone(0x1a1a1a, 0xf2f2f2, SystemColors.WindowText);
+    public static Color Muted => Tone(0x666666, 0xc4c4c4, SystemColors.WindowText);
+    public static Color Line => Tone(0xe8e8e8, 0x2b2b2b, SystemColors.WindowText);
+    public static Color Outline => Tone(0xcfcfcf, 0x505050, SystemColors.WindowText);
+    public static Color Accent => Tone(0x0067c0, 0x4cc2ff, SystemColors.Highlight);
+    public static Color AccentText => Tone(0xffffff, 0x000000, SystemColors.HighlightText);
+    public static Color Hover => Tone(0xebebeb, 0x323232, SystemColors.Control);
+    public static Color Selection => Tone(0xe7e7e7, 0x393939, SystemColors.Highlight);
+    public static Color Success => Tone(0x107c41, 0x6ccb86, SystemColors.WindowText);
+    public static Color Warning => Tone(0x915300, 0xffc36b, SystemColors.WindowText);
+    public static Color Failure => Tone(0xb42318, 0xff9999, SystemColors.WindowText);
+
+    public static void ThemeScrollbars(Control control)
+    {
+        if (Dark) control.HandleCreated += (_, _) => SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
+    }
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr handle, string appName, string? subId);
+
+    public static void ApplyCaption(Form form)
+    {
+        if (!SystemInformation.HighContrast)
+        {
+            int dark = Dark ? 1 : 0;
+            DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int));
+            int color = Canvas.R | (Canvas.G << 8) | (Canvas.B << 16);
+            DwmSetWindowAttribute(form.Handle, 35, ref color, sizeof(int));
+        }
+    }
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     public static int Px(Control control, int logical) => (int)Math.Round(logical * ContentScale * (control.FindForm()?.DeviceDpi ?? control.DeviceDpi) / 96.0);
     public static GraphicsPath Round(RectangleF rectangle, float radius)
     {
@@ -54,13 +84,13 @@ internal class CardPanel : TableLayoutPanel
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
         AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; Dock = DockStyle.Top;
         ColumnCount = 1; ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        Padding = UiTheme.Spacing(22); Margin = UiTheme.Spacing(0, 0, 0, 18);
+        Padding = UiTheme.Spacing(27); Margin = UiTheme.Spacing(0, 0, 0, 10);
         BackColor = UiTheme.Surface; ForeColor = UiTheme.Ink;
     }
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         e.Graphics.Clear(Parent?.BackColor ?? UiTheme.Canvas); e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var shape = UiTheme.Round(new RectangleF(.5F, .5F, Math.Max(0, Width - 1F), Math.Max(0, Height - 1F)), UiTheme.Px(this, 14));
+        using var shape = UiTheme.Round(new RectangleF(.5F, .5F, Math.Max(0, Width - 1F), Math.Max(0, Height - 1F)), UiTheme.Px(this, 5));
         using var fill = new SolidBrush(BackColor); using var border = new Pen(UiTheme.Line);
         e.Graphics.FillPath(fill, shape); e.Graphics.DrawPath(border, shape);
     }
@@ -79,7 +109,11 @@ internal sealed class EntryFrame : TableLayoutPanel
         if (multiline) { Height = UiTheme.Units(editorHeight); MinimumSize = UiTheme.Size(0, editorHeight); }
         else { AutoSizeMode = AutoSizeMode.GrowAndShrink; MinimumSize = UiTheme.Size(0, 44); }
         editor.Margin = Padding.Empty; editor.BackColor = UiTheme.Field; editor.ForeColor = UiTheme.Ink;
-        if (editor is TextBox text) text.BorderStyle = BorderStyle.None;
+        if (editor is TextBox text)
+        {
+            text.BorderStyle = BorderStyle.None;
+            if (multiline) UiTheme.ThemeScrollbars(text);
+        }
         if (editor is NumericUpDown number) number.BorderStyle = BorderStyle.None;
         if (editor is ComboBox combo) combo.FlatStyle = FlatStyle.Flat;
         editor.Dock = multiline ? DockStyle.Fill : DockStyle.Top; Controls.Add(editor, 0, 0);
@@ -90,9 +124,9 @@ internal sealed class EntryFrame : TableLayoutPanel
     {
         e.Graphics.Clear(Parent?.BackColor ?? UiTheme.Surface); e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         float inset = Math.Max(1, UiTheme.Px(this, 1));
-        using var shape = UiTheme.Round(new RectangleF(inset, inset, Math.Max(0, Width - 2 * inset - 1), Math.Max(0, Height - 2 * inset - 1)), UiTheme.Px(this, 8));
+        using var shape = UiTheme.Round(new RectangleF(inset, inset, Math.Max(0, Width - 2 * inset - 1), Math.Max(0, Height - 2 * inset - 1)), UiTheme.Px(this, 5));
         using var fill = new SolidBrush(BackColor);
-        using var border = new Pen(editor.ContainsFocus ? UiTheme.Accent : UiTheme.Line, editor.ContainsFocus ? inset * 1.5F : 1);
+        using var border = new Pen(editor.ContainsFocus ? UiTheme.Accent : UiTheme.Outline, editor.ContainsFocus ? inset * 1.5F : 1);
         e.Graphics.FillPath(fill, shape); e.Graphics.DrawPath(border, shape);
     }
 }
@@ -146,15 +180,17 @@ internal class ActionButton : Button
     protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
     protected override void OnLostFocus(EventArgs e) { pressed = false; Invalidate(); base.OnLostFocus(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
-    protected virtual Color FillColor => !Enabled ? UiTheme.Field : originalCaption is not null || Emphasized ? UiTheme.Selection : Primary ? (pressed ? Color.FromArgb(15, 73, 60) : Hot ? Color.FromArgb(31, 119, 99) : UiTheme.Accent) : pressed ? UiTheme.Selection : Hot ? UiTheme.Field : UiTheme.Surface;
-    protected virtual Color TextColor => !Enabled ? SystemColors.GrayText : originalCaption is not null || Emphasized ? UiTheme.Accent : Primary ? Color.White : UiTheme.Ink;
-    protected virtual Color BorderColor => Enabled && (originalCaption is not null || Emphasized) ? UiTheme.Accent : Primary && Enabled ? FillColor : UiTheme.Line;
+    protected virtual Color FillColor => !Enabled ? UiTheme.Hover : originalCaption is not null || Emphasized ? UiTheme.Selection
+        : Primary ? (pressed ? ControlPaint.Dark(UiTheme.Accent) : Hot ? ControlPaint.Light(UiTheme.Accent, .15F) : UiTheme.Accent)
+        : pressed ? UiTheme.Selection : Hot ? UiTheme.Hover : UiTheme.Field;
+    protected virtual Color TextColor => !Enabled ? UiTheme.Muted : originalCaption is not null || Emphasized ? UiTheme.Accent : Primary ? UiTheme.AccentText : UiTheme.Ink;
+    protected virtual Color BorderColor => Enabled && (originalCaption is not null || Emphasized) ? UiTheme.Accent : Primary && Enabled ? FillColor : UiTheme.Outline;
     protected override void OnPaint(PaintEventArgs e)
     {
         PaintCount++;
         if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
         e.Graphics.Clear(Parent?.BackColor ?? UiTheme.Surface); e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var shape = UiTheme.Round(new RectangleF(1, 1, Math.Max(0, Width - 3), Math.Max(0, Height - 3)), UiTheme.Px(this, 9));
+        using var shape = UiTheme.Round(new RectangleF(1, 1, Math.Max(0, Width - 3), Math.Max(0, Height - 3)), UiTheme.Px(this, 5));
         using var fill = new SolidBrush(FillColor); using var border = new Pen(BorderColor);
         e.Graphics.FillPath(fill, shape); e.Graphics.DrawPath(border, shape); PaintCaption(e.Graphics);
         if (Focused && ShowFocusCues)
@@ -181,84 +217,32 @@ internal sealed class NavigationButton : ActionButton
             Invalidate();
         }
     }
-    public NavigationButton() { MinimumSize = UiTheme.Size(150, 46); Padding = UiTheme.Spacing(38, 10, 14, 10); }
+    public required string Glyph { get; init; }
+    public NavigationButton()
+    {
+        Font = UiLayout.TextFont(12);
+        Padding = UiTheme.Spacing(0, 6, 0, 6);
+    }
     public override Size GetPreferredSize(Size proposedSize)
     {
-        var size = base.GetPreferredSize(proposedSize);
-        int caption = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine).Width;
-        // The icon and its gap are drawn separately from button Padding.
-        // Include both in measurement so longer captions cannot be clipped.
-        int decoration = UiTheme.Px(this, 14) + UiTheme.Px(this, 17) + UiTheme.Px(this, 10) + UiTheme.Px(this, 8);
-        return new Size(Math.Max(size.Width, caption + decoration + 2), size.Height);
+        var text = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine);
+        return new Size(Math.Max(MinimumSize.Width, text.Width + UiTheme.Px(this, 72)),
+            Math.Max(MinimumSize.Height, text.Height + Padding.Vertical));
     }
-    protected override Color FillColor => Selected ? UiTheme.Selection : Hot ? UiTheme.Field : UiTheme.Sidebar;
+    protected override Color FillColor => Selected ? UiTheme.Selection : Hot ? UiTheme.Hover : UiTheme.Sidebar;
     protected override Color BorderColor => FillColor;
-    protected override Color TextColor => Selected ? UiTheme.Accent : UiTheme.Muted;
+    protected override Color TextColor => UiTheme.Ink;
     protected override void PaintCaption(Graphics graphics)
     {
-        int icon = UiTheme.Px(this, 17), left = UiTheme.Px(this, 14), gap = UiTheme.Px(this, 10);
-        var area = new Rectangle(left + icon + gap, 0, Width - left - icon - gap - UiTheme.Px(this, 8), Height);
-        TextRenderer.DrawText(graphics, Text, Font, area, TextColor, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-        using var pen = new Pen(TextColor, Math.Max(1.3F, UiTheme.Px(this, 1))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-        float x = left, y = (Height - icon) / 2F, s = icon;
-        if (PageIndex == 0)
-        {
-            graphics.DrawRectangle(pen, x, y, s, s * .66F); graphics.DrawLine(pen, x + s * .5F, y + s * .66F, x + s * .5F, y + s);
-            graphics.DrawLine(pen, x + s * .2F, y + s, x + s * .8F, y + s);
-        }
-        else if (PageIndex == 1)
-        {
-            for (int i = 0; i < 3; i++) { float row = y + (i + .3F) * s / 3; graphics.DrawEllipse(pen, x, row, s * .08F, s * .08F); graphics.DrawLine(pen, x + s * .3F, row + s * .04F, x + s, row + s * .04F); }
-        }
-        else if (PageIndex == 2)
-        {
-            graphics.DrawLine(pen, x, y + s * .3F, x + s, y + s * .3F); graphics.DrawLine(pen, x + s * .7F, y, x + s, y + s * .3F);
-            graphics.DrawLine(pen, x, y + s * .7F, x + s, y + s * .7F); graphics.DrawLine(pen, x, y + s * .7F, x + s * .3F, y + s);
-        }
-        else if (PageIndex == 3)
-        {
-            graphics.DrawRectangle(pen, x, y, s, s); graphics.DrawLine(pen, x + s * .2F, y + s * .3F, x + s * .4F, y + s * .5F);
-            graphics.DrawLine(pen, x + s * .4F, y + s * .5F, x + s * .2F, y + s * .7F); graphics.DrawLine(pen, x + s * .55F, y + s * .7F, x + s * .8F, y + s * .7F);
-        }
-        else if (PageIndex == 5)
-        {
-            graphics.DrawEllipse(pen, x, y, s, s);
-            graphics.DrawLine(pen, x + s * .5F, y + s * .45F, x + s * .5F, y + s * .75F);
-            graphics.DrawEllipse(pen, x + s * .47F, y + s * .23F, s * .06F, s * .06F);
-        }
-        else
-        {
-            graphics.DrawEllipse(pen, x + s * .2F, y + s * .2F, s * .6F, s * .6F);
-            graphics.DrawEllipse(pen, x + s * .4F, y + s * .4F, s * .2F, s * .2F);
-            for (int i = 0; i < 8; i++)
-            {
-                double a = i * Math.PI / 4;
-                graphics.DrawLine(pen, x + s * (.5F + .3F * (float)Math.Cos(a)), y + s * (.5F + .3F * (float)Math.Sin(a)),
-                    x + s * (.5F + .48F * (float)Math.Cos(a)), y + s * (.5F + .48F * (float)Math.Sin(a)));
-            }
-        }
-    }
-}
-
-internal sealed class StatusBadge : Label
-{
-    public StatusBadge()
-    {
-        AutoSize = true; Padding = UiTheme.Spacing(18, 10, 18, 10); Margin = Padding.Empty;
-        Font = new Font("Microsoft YaHei UI", UiTheme.FontPoints * 10F / 9.6F, FontStyle.Bold);
-        AccessibleName = "连接状态"; AccessibleRole = AccessibleRole.StatusBar;
-    }
-    protected override void OnForeColorChanged(EventArgs e) { base.OnForeColorChanged(e); Invalidate(); }
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        if (SystemInformation.HighContrast) { base.OnPaintBackground(e); return; }
-        e.Graphics.Clear(Parent?.BackColor ?? UiTheme.Canvas); e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var shape = UiTheme.Round(new RectangleF(0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1)), UiTheme.Px(this, 16));
-        // Derive the tint and outline from the status color; text also names the
-        // state so connection health never depends on color perception alone.
-        Color tint = Color.FromArgb(225 + ForeColor.R * 30 / 255, 225 + ForeColor.G * 30 / 255, 225 + ForeColor.B * 30 / 255);
-        using var fill = new SolidBrush(tint);
-        using var border = new Pen(ForeColor);
-        e.Graphics.FillPath(fill, shape); e.Graphics.DrawPath(border, shape);
+        int left = UiTheme.Px(this, 60);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        using var icon = new Font("Segoe MDL2 Assets", Font.SizeInPoints * 1.08F);
+        TextRenderer.DrawText(graphics, Glyph, icon, new Rectangle(UiTheme.Px(this, 19), 0, left, Height), TextColor, flags);
+        TextRenderer.DrawText(graphics, Text, Font, new Rectangle(left, 0, Width - left, Height), TextColor, flags);
+        if (!Selected) return;
+        int h = UiTheme.Px(this, 22), w = Math.Max(2, UiTheme.Px(this, 4));
+        using var indicator = UiTheme.Round(new RectangleF(1, (Height - h) / 2F, w, h), w / 2F);
+        using var brush = new SolidBrush(UiTheme.Accent);
+        graphics.FillPath(brush, indicator);
     }
 }

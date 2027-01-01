@@ -37,10 +37,9 @@ public sealed partial class MainForm
         busy = true;
         wanted = true;
         SetConnectionControls(true);
-        state.Text = "● 正在连接…";
-        connectionTip.SetToolTip(state, "正在连接虚拟机并检查转发组件。");
+        connectionLoad.Visible = false;
+        ShowConnectionState("● 正在连接…", UiTheme.Warning, "正在连接虚拟机并检查转发组件。");
         SetConnectionIcon(ConnectionIconState.Connecting, "正在连接虚拟机");
-        state.ForeColor = Color.FromArgb(145, 83, 0);
         string endpoint = settings.Host + ":" + settings.Port;
         var options = new RelayConnectionOptions(settings.Host, settings.Port, settings.User,
             settings.SocksPort, settings.UseKey, settings.KeyPath, secret.Text, settings.EnableUdp, settings.ConcurrentConnectionLimit);
@@ -198,16 +197,15 @@ public sealed partial class MainForm
             health.Tcp ? session?.UdpError : connectionFailureReason);
         string key = presentation.Key;
         SetConnectionIcon(presentation.Icon, presentation.TrayText);
-        state.Text = presentation.Caption; state.ForeColor = presentation.Color;
-        state.AccessibleDescription = presentation.Details;
-        connectionTip.SetToolTip(state, presentation.Details);
+        connectionLoad.Visible = load is not null;
         string details = presentation.Details.Length > 160 ? presentation.Details[..160] + "…" : presentation.Details;
-        feed.Text = key switch
+        string feedback = key switch
         {
             "host" => "连接失败：" + details + (retry.Checked && wanted ? " 将自动重试。" : ""),
             "tcp-only" => "UDP 连接失败：" + details,
             _ => details
         };
+        ShowConnectionState(presentation.Caption, presentation.Color, feedback, presentation.Details);
         if (lastPath == key) return;
         string message = key switch
         {
@@ -230,7 +228,8 @@ public sealed partial class MainForm
     }
     private void SetConnectionControls(bool connected)
     {
-        connect.Enabled = !connected && !busy; disconnect.Enabled = !busy && (connected || wanted);
+        quickConnect.Enabled = connect.Enabled = !connected && !busy;
+        quickDisconnect.Enabled = disconnect.Enabled = !busy && (connected || wanted);
         foreach (var control in new Control[] { host, port, user, auth, keyPath, secret, socksPort, remember, enableUdp }) control.Enabled = !connected && !busy;
         if (keyControls is not null) keyControls.Enabled = !connected && !busy && auth.SelectedIndex == 1;
     }
@@ -241,7 +240,8 @@ public sealed partial class MainForm
         manualScheduleOverride = false;
         UpdateScheduleStatus(EvaluateSchedule());
         wanted = false; busy = true; SetConnectionControls(false);
-        state.Text = "● 正在断开…"; feed.Text = "正在后台释放连接，请稍候。";
+        connectionLoad.Visible = false;
+        ShowConnectionState("● 正在断开…", UiTheme.Warning, "正在后台释放连接，请稍候。");
         SetConnectionIcon(ConnectionIconState.Connecting, "正在断开虚拟机");
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         Log("正在断开中继，后台清理连接资源。");
@@ -252,9 +252,9 @@ public sealed partial class MainForm
             await cleanup;
             if (IsDisposed) return;
             lastPath = "host";
-            state.Text = "● 已断开"; state.ForeColor = Color.DimGray; feed.Text = "宿主机原有分流 · 虚拟机中继已停用";
             string resume = settings.Schedule.Enabled ? "下个定时时段可自动连接。" : "不会自动重连。";
-            connectionFailureReason = null; connectionTip.SetToolTip(state, "已断开，" + resume);
+            connectionFailureReason = null;
+            ShowConnectionState("● 已断开", UiTheme.Muted, "虚拟机中继已停用，流量使用宿主机原有分流。" + resume);
             connectionLoad.Text = "当前无转发连接。";
             SetConnectionIcon(ConnectionIconState.Disconnected, "虚拟机已断开");
             Log($"{(manual ? "已主动断开" : "定时时段已结束，已断开")}，清理耗时 {elapsed.Elapsed.TotalSeconds:F1} 秒；{resume}");

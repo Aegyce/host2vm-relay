@@ -74,7 +74,7 @@ internal sealed class TrayMenu : ContextMenuStrip
         _ = DwmSetWindowAttribute(Handle, 20, ref immersiveDark, sizeof(int));
     }
 
-    private static bool UsesDarkTheme()
+    internal static bool UsesDarkTheme()
     {
         try
         {

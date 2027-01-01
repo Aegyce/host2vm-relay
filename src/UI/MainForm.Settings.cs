@@ -37,9 +37,9 @@ public sealed partial class MainForm
             UiLayout.Field("当前配置目录", current), UiLayout.Actions(open, choose, reset), notice));
         var startup = new StartupRegistration();
         string executable = Environment.ProcessPath ?? throw new IOException("无法确定当前程序路径。");
-        var autoStart = new CheckBox { Name = "startWithWindows", Text = "开机自启动（登录 Windows 后运行）", AutoSize = true };
-        var silentStart = new CheckBox { Name = "silentStart", Text = "静默启动（仅显示托盘图标）", AutoSize = true, Checked = settings.SilentStart };
-        var startupStatus = UiLayout.Help("两个选项独立生效，默认关闭。静默启动后可双击托盘图标打开窗口；启用定时连接时将按时段自动连接。");
+        var autoStart = new SettingSwitch { Name = "startWithWindows", Text = "开机自启动（登录 Windows 后运行）", AutoSize = true };
+        var silentStart = new SettingSwitch { Name = "silentStart", Text = "静默启动（仅显示托盘图标）", AutoSize = true, Checked = settings.SilentStart };
+        var startupStatus = UiLayout.Help("关闭窗口后，中继继续在托盘运行。双击托盘图标可打开主窗口。");
         bool changingStartup = false;
         try { autoStart.Checked = startup.IsEnabled(executable); }
         catch (Exception ex) { autoStart.Enabled = false; startupStatus.Text = "无法读取启动项：" + ex.Message; }
@@ -103,8 +103,8 @@ public sealed partial class MainForm
             UiLayout.Pair(UiLayout.Field("界面缩放（%）", scale), UiLayout.Field("字体大小（pt）", font)),
             preview, UiLayout.Actions(saveAppearance, resetAppearance), appearanceStatus));
 
-        var notifications = new CheckBox { Text = "连接状态变化时显示托盘通知", AutoSize = true, Checked = settings.ShowConnectionNotifications };
-        var requestLogs = new CheckBox { Text = "记录转发请求（包含目标地址）", AutoSize = true, Checked = settings.LogForwardingRequests };
+        var notifications = new SettingSwitch { Text = "连接状态变化时显示托盘通知", AutoSize = true, Checked = settings.ShowConnectionNotifications };
+        var requestLogs = new SettingSwitch { Text = "记录转发请求（包含目标地址）", AutoSize = true, Checked = settings.LogForwardingRequests };
         var reconnectDelay = new NumericUpDown { Minimum = 5, Maximum = 120, Value = settings.ReconnectDelaySeconds };
         var connectionLimit = new NumericUpDown { Name = "concurrentConnectionLimit", Minimum = Settings.MinConcurrentConnections,
             Maximum = Settings.MaxConcurrentConnections, Increment = 64, Value = settings.ConcurrentConnectionLimit };

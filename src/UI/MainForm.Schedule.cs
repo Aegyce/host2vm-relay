@@ -12,9 +12,9 @@ public sealed partial class MainForm
 
     private Control BuildScheduleSettings()
     {
-        var enabled = new CheckBox { Name = "scheduleEnabled", Text = "启用定时连接", AutoSize = true, Checked = settings.Schedule.Enabled };
-        var workdays = new CheckBox { Name = "scheduleWorkdays", Text = "工作日（含法定调休上班日）", AutoSize = true, Checked = settings.Schedule.Workdays };
-        var restDays = new CheckBox { Name = "scheduleRestDays", Text = "休息日（排除调休上班日）", AutoSize = true, Checked = settings.Schedule.RestDays };
+        var enabled = new SettingSwitch { Name = "scheduleEnabled", Text = "启用定时连接", AutoSize = true, Checked = settings.Schedule.Enabled };
+        var workdays = new SettingSwitch { Name = "scheduleWorkdays", Text = "工作日（含法定调休上班日）", AutoSize = true, Checked = settings.Schedule.Workdays };
+        var restDays = new SettingSwitch { Name = "scheduleRestDays", Text = "休息日（排除调休上班日）", AutoSize = true, Checked = settings.Schedule.RestDays };
         DateTimePicker Picker(string name, TimeOnly time) => new() { Name = name, Format = DateTimePickerFormat.Custom,
             CustomFormat = "HH:mm", ShowUpDown = true, Value = DateTime.Today.Add(time.ToTimeSpan()) };
         var start = Picker("scheduleStart", settings.Schedule.Start);
@@ -40,11 +40,11 @@ public sealed partial class MainForm
             catch (Exception ex) { feedback.Text = "保存失败：" + ex.Message; }
         };
         UpdateScheduleStatus(EvaluateSchedule());
-        return UiLayout.Card("定时连接", "按本机时间运行，程序需保持运行（可缩到托盘）；不会唤醒休眠的电脑。",
+        return UiLayout.Card("定时连接", "使用本机时间。请保持程序在托盘运行，定时连接不会唤醒电脑。",
             enabled, UiLayout.Pair(UiLayout.Field("开始时间", start), UiLayout.Field("结束时间", end)), workdays, restDays,
-            UiLayout.Help("两项都选表示每天。休息日包括周末和法定假日，排除调休上班日。结束时间早于开始时间表示跨午夜，日期类型按开始当天判断。"),
-            UiLayout.Help("内置 2026 年中国节假日安排，可在下方更新日历。缺少对应年份时暂停并提示更新；“每天”不受影响。"),
-            UiLayout.Help("请先完成一次手动连接以保存服务器指纹；重启后自动连接需要已保存的凭据或可用私钥。时段外也可手动连接，并按自动重连设置恢复；进入下个时段后恢复定时管理，结束时断开。手动断开后，本次时段不再自动连接，下个时段恢复。关闭定时后当前连接保持原状。"),
+            UiLayout.Help("两项都选表示每天。跨午夜时按开始日期判断。"),
+            UiLayout.Help("按工作日或休息日连接需要对应年份的中国节假日日历，可在下方更新。"),
+            UiLayout.Help("请先手动连接并核对指纹。重启后自动连接需已保存的凭据或可用私钥。时段外可手动连接，手动断开后等到下个时段再自动连接。"),
             UiLayout.Actions(save), feedback, scheduleStatus);
     }
 
@@ -100,9 +100,8 @@ public sealed partial class MainForm
     private void PresentScheduledStop()
     {
         lastPath = "host"; connectionFailureReason = null;
-        state.Text = "● 定时等待"; state.ForeColor = Color.DimGray;
-        feed.Text = EvaluateSchedule().Description;
-        connectionTip.SetToolTip(state, feed.Text);
+        connectionLoad.Visible = false;
+        ShowConnectionState("● 定时等待", UiTheme.Muted, EvaluateSchedule().Description);
         SetConnectionControls(false);
         SetConnectionIcon(ConnectionIconState.Disconnected, "定时等待 · 虚拟机未连接");
     }

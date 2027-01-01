@@ -71,7 +71,7 @@ public sealed partial class MainForm
         // Drive the actual manual update button; scheduling is disabled here.
         settings.CalendarUpdate.Enabled = false;
         calendarDownloadOverride = (_, _) => Task.FromResult(new HolidayCalendarDownload(new() { [2026] = fixture }, "手动更新成功"));
-        SelectPage(4);
+        SelectPage(SettingsPage);
         // Invoke the click handler without requiring a visible/focusable desktop.
         typeof(Button).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(updateCalendar, new object[] { EventArgs.Empty });

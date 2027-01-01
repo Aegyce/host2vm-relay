@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [ValidateSet('Startup','Layout')][string]$Mode = 'Startup',
     [ValidateSet(100,125,150,175,200)][int]$ScalePercent = 200,
+    [ValidateSet('System','Light','Dark')][string]$Theme = 'System',
     [switch]$SimulateDpi
 )
 $ErrorActionPreference = 'Stop'
@@ -59,6 +60,7 @@ $checkArgument = if ($Mode -eq 'Startup') { '--startup-check' } else {
     $nativeArgument = if ($SimulateDpi) { '' } else { ' --native-dpi' }
     "--smoke$nativeArgument --ui-scale=$ScalePercent"
 }
+if ($Theme -ne 'System') { $checkArgument += " --" + $Theme.ToLowerInvariant() }
 $command = '"' + $runtimePath + '" exec "' + $assemblyPath + '" ' + $checkArgument + ' "' + $outputPath + '"'
 $code = [IsolatedStartupDesktop]::Run($command, $PWD.Path)
 $resultPath = if ($Mode -eq 'Layout') { [IO.Path]::ChangeExtension($outputPath, '.json') } else { $outputPath }

@@ -5,7 +5,6 @@ namespace Host2VMRelay;
 
 public sealed partial class MainForm
 {
-    private const int AboutPageIndex = 5;
     private int aboutReturnPage;
     private readonly HttpClient updateHttp = ReleaseUpdater.CreateClient();
     private readonly UpdateCache updateCache = new(UpdateCache.DefaultRoot);

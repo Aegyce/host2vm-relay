@@ -12,14 +12,14 @@ public sealed partial class MainForm : Form
     private readonly CancellationTokenSource formLifetime = new();
     private bool polling;
     private string lastPath = "";
-    private readonly CheckBox enableUdp = new() { Text = "透明转发 UDP", AutoSize = true };
+    private readonly SettingSwitch enableUdp = new() { Text = "透明转发 UDP", AutoSize = true };
     private readonly TextBox host = new(), user = new(), secret = new(), keyPath = new(), ruleText = new(), log = new();
     private readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535 }, socksPort = new() { Minimum = 1024, Maximum = 65535 };
     private readonly ComboBox auth = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private Control? keyControls;
-    private readonly CheckBox remember = new() { Text = "加密保存凭据", AutoSize = true }, retry = new() { Text = "断线后自动重连", AutoSize = true };
-    private readonly Button connect = UiLayout.Primary("连接虚拟机", 160), disconnect = UiLayout.Button("断开", 90);
-    private readonly Label state = new StatusBadge { Text = "● 未连接", ForeColor = Color.DimGray }, feed = UiLayout.Help("Clash 本地规则 · 未启用");
+    private readonly SettingSwitch remember = new() { Text = "加密保存凭据", AutoSize = true }, retry = new() { Text = "断线后自动重连", AutoSize = true };
+    private readonly Button connect = UiLayout.Primary("连接虚拟机", 160), disconnect = UiLayout.Button("断开连接", 120);
+    private readonly Label state = UiLayout.Help("● 未连接"), feed = UiLayout.Help("");
     private readonly NotifyIcon tray = new() { Text = "虚拟机未连接" };
     private readonly ToolTip connectionTip = new() { AutoPopDelay = 15000, InitialDelay = 300, ReshowDelay = 100 };
     private string? connectionFailureReason;
@@ -41,16 +41,19 @@ public sealed partial class MainForm : Form
         SuspendLayout(); DoubleBuffered = true;
         Text = "Host2VMRelay"; Font = UiLayout.BodyFont(); ForeColor = UiTheme.Ink;
         AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = UiTheme.Size(1100, 780); MinimumSize = UiTheme.Size(UiLayout.MinimumWindow.Width, UiLayout.MinimumWindow.Height);
+        ClientSize = UiTheme.Size(1280, 840); MinimumSize = UiTheme.Size(UiLayout.MinimumWindow.Width, UiLayout.MinimumWindow.Height);
         BackColor = UiTheme.Canvas; StartPosition = FormStartPosition.CenterScreen;
+        state.AccessibleName = "连接状态";
+        state.AccessibleRole = AccessibleRole.StatusBar;
         disconnect.Enabled = false; UpdateIcons(96);
-        BuildShell(); BuildConnection(); BuildRules(); BuildClash(); BuildLog(); BuildSettings(); BuildAbout(); RefreshNavigation();
+        BuildShell(); BuildOverview(); BuildConnection(); BuildRules(); BuildClash(); BuildLog(); BuildSettings(); BuildAbout(); RefreshNavigation();
         host.Text = settings.Host; port.Value = settings.Port; user.Text = settings.User; socksPort.Value = settings.SocksPort;
         keyPath.Text = settings.KeyPath; auth.SelectedIndex = settings.UseKey ? 1 : 0;
         enableUdp.Checked = settings.EnableUdp;
         remember.Checked = settings.RememberSecret; retry.Checked = settings.Reconnect; ruleText.Text = settings.Rules.Replace("\n", Environment.NewLine);
         try { secret.Text = SecretStore.Unprotect(settings.ProtectedSecret); }
         catch { Log("保存的密码无法在当前 Windows 用户下解密，请重新输入。"); }
+        RefreshOverview();
         try { ApplyRouteFiles(); }
         catch (Exception ex) { Log("无法初始化 Clash 本地规则文件：" + ex.Message); }
         var menu = new TrayMenu { Font = Font };

@@ -25,7 +25,8 @@ internal static class Program
                 ClashRuleFile.Folder = Path.Combine(folder, "smoke-rules");
             }
             if (!smoke) Settings.InitializeLocation();
-            UiTheme.Configure(Settings.Load());
+            UiTheme.Configure(Settings.Load(), smoke && args.Contains("--light") ? false :
+                smoke && args.Contains("--dark") ? true : null);
             if (!smoke) { RunDesktop(mutex); return; }
             using var form = new MainForm();
             if (startupCheck) form.CheckStartup(smokeOutput!);

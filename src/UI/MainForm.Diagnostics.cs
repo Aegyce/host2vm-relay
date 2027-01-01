@@ -29,8 +29,8 @@ public sealed partial class MainForm
             if (sample < 4) return;
             if (sample == 4)
             {
-                SelectPage(4);
-                scrollPage = pages.Pages[4].Controls.OfType<PageScrollPanel>().Single();
+                SelectPage(SettingsPage);
+                scrollPage = pages.Pages[SettingsPage].Controls.OfType<PageScrollPanel>().Single();
                 scrollPage.ResetScroll();
                 scrollOrigin = scrollPage.Controls[0].Location;
                 if (!scrollPage.AutoScroll || !scrollPage.VerticalScroll.Visible)
@@ -51,7 +51,7 @@ public sealed partial class MainForm
             {
                 if (scrollPage!.AutoScrollPosition != Point.Empty || scrollPage.Controls[0].Location != scrollOrigin)
                     failures.Add("Page geometry changed after scrolling back to the top");
-                SwitchForPaintCheck(0); return;
+                SwitchForPaintCheck(ConnectionPage); return;
             }
             // Observe natural WM_PAINT delivery on the next timer tick, without
             // Refresh or PrintWindow masking a stale page after navigation.
@@ -60,7 +60,7 @@ public sealed partial class MainForm
             foreach (var item in pagePaints.Where(p => p.Key.Visible && activePage.Contains(p.Key) && IsOnscreen(p.Key)))
                 if (item.Value <= previousPaints!.GetValueOrDefault(item.Key))
                     failures.Add("Page switch did not repaint " + item.Key.GetType().Name + ": " + item.Key.Text);
-            if (sample < 12) { SwitchForPaintCheck(pages.SelectedIndex == 0 ? 4 : 0); return; }
+            if (sample < 12) { SwitchForPaintCheck(pages.SelectedIndex == ConnectionPage ? SettingsPage : ConnectionPage); return; }
             observer.Stop(); observer.Dispose();
             if (painted == 0) failures.Add("No natural navigation paint observed");
             File.WriteAllText(output, System.Text.Json.JsonSerializer.Serialize(new { Status = failures.Count == 0 ? "PASS" : "FAIL", Dpi = DeviceDpi, NaturalNavigationPaints = painted, Samples = samples, Errors = failures }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
@@ -80,7 +80,7 @@ public sealed partial class MainForm
                     failures.Add($"{stage}: label leaves unused column width: {label.Text}; {label.Width}/{available}");
             }
             painted = navigationButtons.Sum(b => b.PaintCount);
-            int expected = UiTheme.Px(this, 204);
+            int expected = UiTheme.Px(this, SidebarWidth);
             float actual = shellBody!.ColumnStyles[0].Width;
             if (Math.Abs(actual - expected) > 1) failures.Add(stage + ": sidebar was scaled twice");
             if (navigationButtons.Any(b => b.Height < TextRenderer.MeasureText(b.Text, b.Font).Height)) failures.Add(stage + ": navigation text is clipped");
@@ -116,23 +116,63 @@ public sealed partial class MainForm
         try
         {
             if (!audit.CheckEnvironment(this)) return;
+            audit.Check(pages.SelectedIndex == OverviewPage && pageTitle?.Text == "概览", "startup opens the overview");
+            string savedUser = user.Text;
+            user.Clear();
+            RefreshOverview();
+            quickConnect.PerformClick();
+            UiAcceptance.Settle(this);
+            audit.Check(pages.SelectedIndex == ConnectionPage && host.Visible, "incomplete profile opens configuration without dialing");
+            string savedAddress = host.Text, savedSecret = secret.Text;
+            int savedAuth = auth.SelectedIndex;
+            host.Text = "192.0.2.8";
+            user.Text = "demo";
+            auth.SelectedIndex = 0;
+            secret.Text = "test-secret";
+            SelectPage(OverviewPage);
+            audit.Check(quickConnect.Text == "连接虚拟机" && hostSummary.Text.Contains("demo@192.0.2.8") &&
+                !hostSummary.Text.Contains(secret.Text), "ready profile offers connection without displaying credentials");
+            host.Text = savedAddress;
+            user.Text = savedUser;
+            secret.Text = savedSecret;
+            auth.SelectedIndex = savedAuth;
+            RefreshOverview();
+            foreach (int index in new[] { ConnectionPage, RulesPage, ClashPage, SettingsPage })
+            {
+                var action = pages.Pages[OverviewPage].Controls.Find("shortcut-" + index, true).OfType<Button>().Single();
+                action.PerformClick();
+                audit.Check(pages.SelectedIndex == index, "overview shortcut opens page " + index);
+                SelectPage(OverviewPage);
+            }
+            Message keyboard = default;
+            audit.Check(ProcessCmdKey(ref keyboard, Keys.Alt | Keys.D1) && pages.SelectedIndex == ConnectionPage,
+                "Alt+1 still opens virtual machine configuration");
+            bool originalUdp = enableUdp.Checked;
+            enableUdp.Checked = !originalUdp;
+            audit.Check(enableUdp.Checked != originalUdp && settings.EnableUdp == originalUdp, "toggling UDP only changes the draft");
+            enableUdp.Checked = originalUdp;
+            audit.Check(ProcessCmdKey(ref keyboard, Keys.Alt | Keys.D0) && pages.SelectedIndex == OverviewPage,
+                "Alt+0 returns to overview");
             VerifyPageTransition(audit);
             audit.Check(AutoScaleMode == AutoScaleMode.Dpi && Font.Unit == GraphicsUnit.Point, "readable DPI-aware form");
             host.Name = "host"; user.Name = "user"; secret.Name = "secret"; keyPath.Name = "keyPath";
             ruleText.Name = "rules"; log.Name = "log"; port.Name = "sshPort"; socksPort.Name = "socksPort";
-            wanted = true; SetConnectionControls(true); SetConnectionControls(false);
-            audit.Check(connect.Enabled && host.Enabled, "manual reconnect controls recover after disconnection");
+            wanted = true; SetConnectionControls(true);
+            audit.Check(!quickConnect.Enabled && quickDisconnect.Enabled && !connect.Enabled && disconnect.Enabled,
+                "both pages expose the same connected actions");
+            SetConnectionControls(false);
+            audit.Check(quickConnect.Enabled && connect.Enabled && host.Enabled, "manual reconnect controls recover after disconnection");
             audit.Check(auth.SelectedIndex != 0 || keyControls?.Enabled != true, "password mode disables private-key browse");
             wanted = false; SetConnectionControls(false);
             audit.Check(Math.Abs(UiLayout.BaseFontPoints - (float)settings.FontSizePoints) < .01F && Math.Abs(UiTheme.ContentScale - .8F * settings.UiScalePercent / 100F) < .01F, "saved content scale and independent font size are applied");
-            SelectPage(4); UiAcceptance.Settle(this);
+            SelectPage(SettingsPage); UiAcceptance.Settle(this);
             VerifyScheduleForTest(audit.Check);
-            var folderField = pages.Pages[4].Controls.Find("settingsFolder", true).OfType<TextBox>().Single();
-            var capacityField = pages.Pages[4].Controls.Find("concurrentConnectionLimit", true).OfType<NumericUpDown>().Single();
+            var folderField = pages.Pages[SettingsPage].Controls.Find("settingsFolder", true).OfType<TextBox>().Single();
+            var capacityField = pages.Pages[SettingsPage].Controls.Find("concurrentConnectionLimit", true).OfType<NumericUpDown>().Single();
             audit.Check(capacityField.Minimum == 64 && capacityField.Maximum == 2048 && capacityField.Value == settings.ConcurrentConnectionLimit,
                 "settings expose the saved concurrent connection limit within the supported range");
             audit.Check(folderField.ReadOnly && folderField.Text == Settings.Folder, "settings page displays the active configuration path");
-            SelectPage(0);
+            SelectPage(ConnectionPage);
             int originalAuth = auth.SelectedIndex;
             auth.SelectedIndex = 1; UiAcceptance.Settle(this);
             audit.Check(keyControls?.Enabled == true && keyPath.Visible, "private-key mode exposes the file picker");
@@ -145,64 +185,85 @@ public sealed partial class MainForm
                 audit.Check(pages.SelectedIndex == i && navigationButtons.Count(b => b.Selected) == 1, "navigation selects exactly one page: " + i);
                 audit.Check(pageTitle?.Text == PageTitles[i], "page heading follows navigation: " + i);
             }
-            SelectPage(1);
+            SelectPage(RulesPage);
             aboutButton!.PerformClick(); UiAcceptance.Settle(this);
             audit.Check(pages.SelectedIndex == AboutPageIndex && !installUpdate.Enabled, "about opens in the main window without offering an unchecked update");
             pages.Pages[AboutPageIndex].Controls.Find("backFromAbout", true).OfType<Button>().Single().PerformClick();
-            audit.Check(pages.SelectedIndex == 1, "about returns to the previous page");
+            audit.Check(pages.SelectedIndex == RulesPage, "about returns to the previous page");
             string originalRules = ruleText.Text, savedRules = settings.Rules;
-            var ruleSummary = pages.Pages[1].Controls.Find("ruleSummary", true).OfType<Label>().Single();
+            var ruleSummary = pages.Pages[RulesPage].Controls.Find("ruleSummary", true).OfType<Label>().Single();
             ruleText.Text = "# comment only\r\n";
             audit.Check(ruleSummary.Text.StartsWith("0 条规则"), "comment-only rules count as zero");
             ruleText.Text = "test.example\r\ntest.example\r\n# comment";
-            audit.Check(ruleSummary.Text.StartsWith("1 条规则") && ruleSummary.Text.Contains("未保存"), "rule count uses normalized unique entries and marks unsaved changes");
+            audit.Check(rulesSummary.Text == ruleSummary.Text && ruleSummary.Text.StartsWith("1 条规则") && ruleSummary.Text.Contains("未保存"), "rule count uses normalized unique entries and marks unsaved changes");
             ruleText.Text = "https://invalid.example/path";
             audit.Check(ruleSummary.Text.Contains("格式待修正"), "invalid rule input gives inline feedback");
             audit.Check(settings.Rules == savedRules, "editing alone does not overwrite saved rules");
             ruleText.Text = originalRules;
-            SelectPage(3);
+            SelectPage(LogPage);
             string previousLog = log.Text, previousHost = settings.Host;
             log.Text = "00:00:00  diagnostic entry\r\n";
-            var pauseLog = pages.Pages[3].Controls.Find("pauseLog", true).OfType<Button>().Single();
+            var pauseLog = pages.Pages[LogPage].Controls.Find("pauseLog", true).OfType<Button>().Single();
             pauseLog.PerformClick();
             audit.Check(pauseLogDisplay && pauseLog.Text == "继续显示", "pause log display provides immediate reversible feedback");
             pauseLog.PerformClick();
             audit.Check(!pauseLogDisplay && pauseLog.Text == "暂停显示", "resume log display restores the action label");
-            pages.Pages[3].Controls.Find("clearLog", true).OfType<Button>().Single().PerformClick();
+            pages.Pages[LogPage].Controls.Find("clearLog", true).OfType<Button>().Single().PerformClick();
             audit.Check(log.TextLength == 0 && settings.Host == previousHost && settings.Rules == savedRules, "clear log preserves connection and rule settings");
             log.Text = previousLog;
-            SelectPage(0);
+            SelectPage(OverviewPage);
             int startDpi = DeviceDpi; var fonts = UiAcceptance.FontBaseline(this);
             audit.ApplyDpi(this, audit.TargetDpi); audit.VerifyFontScaling(fonts, startDpi, audit.TargetDpi);
             audit.Check(windowIcon?.Width == 32 * audit.TargetDpi / 96, "window icon has requested pixel size");
             audit.Check(trayIcon?.Width == 16 * audit.TargetDpi / 96, "tray icon has requested pixel size");
-            var previousCaption = state.Text; var previousColor = state.ForeColor; var previousFeed = feed.Text;
-            foreach (var health in new[] { new RelayHealth(true, false), new RelayHealth(false, false) })
+            var previousCaption = state.Text;
+            var previousColor = state.ForeColor;
+            var previousFeed = feed.Text;
+            foreach (var health in new[] { new RelayHealth(true, true), new RelayHealth(true, false), new RelayHealth(false, false) })
             {
+                SetConnectionControls(health.Tcp);
+                connectionLoad.Visible = health.Tcp;
+                connectionLoad.Text = "当前转发 3 / 512 · 本次连接累计过载拒绝 0 次";
+                quickConnect.Text = "连接虚拟机";
+                hostSummary.Text = "demo@192.0.2.8  ·  SSH 22  ·  SOCKS5 1080";
                 var presentation = ConnectionPresentation.Create(health.Tcp, health, true, "虚拟机拒绝执行 UDP 辅助程序，请在虚拟机安全中心确认并允许该程序。");
-                state.Text = presentation.Caption; state.ForeColor = presentation.Color; feed.Text = presentation.Details;
-                audit.Inspect(this, health.Tcp ? "connection-udp-failed" : "connection-failed");
+                ShowConnectionState(presentation.Caption, presentation.Color, presentation.Details);
+                audit.Check(overviewTitle.Text == presentation.Caption.TrimStart('●', ' ') && overviewDetail.Text == presentation.Details
+                    && presentation.Caption.StartsWith(state.Text) && !feed.Visible, "overview and sidebar agree without duplicate feedback");
+                audit.Inspect(this, health.Udp ? "connection-healthy" : health.Tcp ? "connection-udp-failed" : "connection-failed");
             }
-            state.Text = previousCaption; state.ForeColor = previousColor; feed.Text = previousFeed;
+            SetConnectionControls(false);
+            connectionLoad.Visible = false;
+            ShowConnectionState(previousCaption, previousColor, previousFeed);
+            statusGlyph.ForeColor = UiTheme.Accent;
+            RefreshOverview();
             for (int i = 0; i < pages.PageCount; i++)
             {
                 navigationButtons[i].PerformClick(); UiAcceptance.Settle(this); audit.Inspect(this, "page-" + i, pages.Pages[i]);
-                if (i == 0)
+                if (i == ConnectionPage)
                 {
-                    auth.SelectedIndex = 1; UiAcceptance.Settle(this); audit.Inspect(this, "page-0-private-key", pages.Pages[0]); auth.SelectedIndex = originalAuth;
+                    var scroll = pages.Pages[ConnectionPage].Controls.OfType<PageScrollPanel>().Single();
+                    var buttonLocation = connect.PointToScreen(Point.Empty);
+                    scroll.AutoScrollPosition = new Point(0, 250);
+                    audit.Check(connect.PointToScreen(Point.Empty) == buttonLocation && !scroll.Contains(connect),
+                        "connection actions stay in reach when tunnel preferences scroll");
+                    host.Focus();
+                    auth.SelectedIndex = 1;
+                    scroll.ResetScroll();
+                    UiAcceptance.Settle(this); audit.Inspect(this, "page-1-private-key", pages.Pages[ConnectionPage]); auth.SelectedIndex = originalAuth;
                 }
-                if (i == 2)
+                if (i == ClashPage)
                 {
                     var toggle = pages.Pages[i].Controls.Find("toggleTunGuide", true).OfType<Button>().Single();
                     var guide = pages.Pages[i].Controls.Find("tunInstructions", true).Single();
-                    toggle.PerformClick(); UiAcceptance.Settle(this); audit.Check(guide.Visible, "TUN disclosure opens"); audit.Inspect(this, "page-2-expanded", pages.Pages[2]);
+                    toggle.PerformClick(); UiAcceptance.Settle(this); audit.Check(guide.Visible, "TUN disclosure opens"); audit.Inspect(this, "page-3-expanded", pages.Pages[ClashPage]);
                     toggle.PerformClick(); audit.Check(!guide.Visible, "TUN disclosure closes");
                     var dnsToggle = pages.Pages[i].Controls.Find("toggleDnsExceptionGuide", true).OfType<Button>().Single();
                     var dnsGuide = pages.Pages[i].Controls.Find("dnsExceptionInstructions", true).Single();
                     audit.Check(!dnsGuide.Visible, "optional DNS guide starts collapsed");
                     dnsToggle.PerformClick(); UiAcceptance.Settle(this);
                     audit.Check(dnsGuide.Visible, "optional DNS guide opens");
-                    audit.Inspect(this, "page-2-dns-guide", pages.Pages[2]);
+                    audit.Inspect(this, "page-3-dns-guide", pages.Pages[ClashPage]);
                     dnsToggle.PerformClick(); audit.Check(!dnsGuide.Visible, "optional DNS guide closes");
                     pages.Pages[i].Controls.Find("openScriptWorkspace", true).OfType<Button>().Single().PerformClick();
                     UiAcceptance.Settle(this);
@@ -246,7 +307,7 @@ public sealed partial class MainForm
             Bounds = originalBounds; UiAcceptance.Settle(this);
             if (!requireNativeDpi && startDpi != audit.TargetDpi)
             {
-                SelectPage(0);
+                SelectPage(ConnectionPage);
                 audit.ApplyDpi(this, startDpi); audit.VerifyFontScaling(fonts, startDpi, startDpi);
                 audit.ApplyDpi(this, audit.TargetDpi); audit.VerifyFontScaling(fonts, startDpi, audit.TargetDpi);
                 audit.Inspect(this, "main-roundtrip");
@@ -258,12 +319,12 @@ public sealed partial class MainForm
 
     private void VerifyPageTransition(UiAcceptance audit)
     {
-        SelectPage(0); UiAcceptance.Settle(this);
+        SelectPage(ConnectionPage); UiAcceptance.Settle(this);
         string savedHost = host.Text;
         host.Text = "animation-input-preserved";
         var cover = pages.Controls.OfType<PageFade>().Single();
-        SelectPage(4); UiAcceptance.Settle(this); // Warm up settings layout first.
-        SelectPage(0);
+        SelectPage(SettingsPage); UiAcceptance.Settle(this); // Warm up settings layout first.
+        SelectPage(ConnectionPage);
         if (PageFade.AnimationAllowed)
         {
             audit.Check(pages.IsTransitioning, "page switch starts a short fade");
@@ -272,25 +333,25 @@ public sealed partial class MainForm
         }
         else audit.Check(!pages.IsTransitioning, "system reduced-motion or high-contrast preference skips fading");
         audit.Check(!pages.IsTransitioning && !cover.Visible, "fade releases its cover after completion");
-        SelectPage(4);
+        SelectPage(SettingsPage);
         audit.RecordPageTransition(pages);
-        for (int i = 0; i < 10; i++) SelectPage(i % 5);
-        SelectPage(0); UiAcceptance.Settle(this);
-        audit.Check(pages.SelectedIndex == 0 && pages.Pages.Count(page => page.Visible) == 1,
+        for (int i = 0; i < 10; i++) SelectPage(i % pages.PageCount);
+        SelectPage(ConnectionPage); UiAcceptance.Settle(this);
+        audit.Check(pages.SelectedIndex == ConnectionPage && pages.Pages.Count(page => page.Visible) == 1,
             "rapid navigation keeps only the latest destination");
         audit.Check(host.Text == "animation-input-preserved", "animation preserves live input controls");
-        SelectPage(4);
-        var input = Message.Create(pages.Pages[4].Handle, 0x100 /* WM_KEYDOWN */, new IntPtr((int)Keys.Tab), IntPtr.Zero);
+        SelectPage(SettingsPage);
+        var input = Message.Create(pages.Pages[SettingsPage].Handle, 0x100 /* WM_KEYDOWN */, new IntPtr((int)Keys.Tab), IntPtr.Zero);
         audit.Check(!cover.PreFilterMessage(ref input) && !pages.IsTransitioning,
             "input dismisses the cover without consuming the first keystroke");
-        SelectPage(0);
+        SelectPage(ConnectionPage);
         Size previous = pages.Size;
         pages.Size = new Size(previous.Width - 1, previous.Height);
         audit.Check(!pages.IsTransitioning, "resizing cancels a stale animation frame");
         pages.Size = previous;
-        SelectPage(4); pages.Hide();
+        SelectPage(SettingsPage); pages.Hide();
         audit.Check(!pages.IsTransitioning, "hiding the window cancels the transition");
-        pages.Show(); SelectPage(0); UiAcceptance.Settle(this);
+        pages.Show(); SelectPage(ConnectionPage); UiAcceptance.Settle(this);
         host.Text = savedHost;
     }
 }

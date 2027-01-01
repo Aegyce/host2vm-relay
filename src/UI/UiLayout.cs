@@ -6,6 +6,8 @@ internal static class UiLayout
 {
     public static readonly Size MinimumWindow = new(1100, 700);
     public static float BaseFontPoints => UiTheme.FontPoints;
+    public static Font TextFont(float points, FontStyle style = FontStyle.Regular) =>
+        new("Microsoft YaHei UI", points * BaseFontPoints / 9F, style, GraphicsUnit.Point);
     public static Font BodyFont() => new("Microsoft YaHei UI", BaseFontPoints, FontStyle.Regular, GraphicsUnit.Point);
     public static Font CodeFont() => new("Consolas", BaseFontPoints, FontStyle.Regular, GraphicsUnit.Point);
     private static readonly ConditionalWeakTable<Form, ExplicitFonts> fontTrackers = new();
@@ -58,7 +60,7 @@ internal static class UiLayout
     // text in a narrow column and retaining an oversized card on first display.
     public static Label Help(string text) => new()
     {
-        Text = text, AutoSize = true, Dock = DockStyle.Top, ForeColor = UiTheme.Muted,
+        Text = text, Font = TextFont(10.5F), AutoSize = true, Dock = DockStyle.Top, ForeColor = UiTheme.Muted,
         Margin = UiTheme.Spacing(0, 3, 0, 10)
     };
     public static Label Heading(string text, float points = 14)
@@ -80,9 +82,52 @@ internal static class UiLayout
     public static CardPanel Card(string title, string description, params Control[] controls)
     {
         var card = new CardPanel { AccessibleName = title, AccessibleRole = AccessibleRole.Grouping };
-        Add(card, Heading(title)); if (description.Length > 0) Add(card, Help(description));
+        Add(card, Heading(title, 16)); if (description.Length > 0) Add(card, Help(description));
         foreach (var control in controls) Add(card, control);
         return card;
+    }
+    public static Label Glyph(string glyph, float points)
+    {
+        return new Label { Text = glyph, AutoSize = true, Font = new Font("Segoe MDL2 Assets", points * BaseFontPoints / 9F),
+            AccessibleRole = AccessibleRole.Graphic, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
+    }
+    public static CardPanel Row(string title, Label detail, Control action, string? glyph = null, bool input = false, Label? titleLabel = null)
+    {
+        var row = new CardPanel { AccessibleName = title, AccessibleRole = AccessibleRole.Grouping,
+            ColumnCount = 3, RowCount = 1, MinimumSize = UiTheme.Size(0, 88), Padding = UiTheme.Spacing(27, 23, 27, 23) };
+        row.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        if (glyph is not null)
+        {
+            var icon = Glyph(glyph, 15);
+            icon.Margin = UiTheme.Spacing(0, 0, 24, 0);
+            row.Controls.Add(icon, 0, 0);
+        }
+        var labels = Stack();
+        labels.Dock = DockStyle.None;
+        labels.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        labels.Margin = UiTheme.Spacing(0, 0, 18, 0);
+        var caption = titleLabel ?? Help(title);
+        caption.Font = TextFont(12);
+        caption.ForeColor = UiTheme.Ink;
+        caption.Margin = Padding.Empty;
+        detail.Margin = UiTheme.Spacing(0, 3, 0, 0);
+        Add(labels, caption);
+        Add(labels, detail);
+        row.Controls.Add(labels, 1, 0);
+        action.Margin = Padding.Empty;
+        action.Dock = DockStyle.None;
+        action.Anchor = AnchorStyles.Right;
+        if (input) action.MinimumSize = new Size(UiTheme.Units(325), action.MinimumSize.Height);
+        row.Controls.Add(action, 2, 0);
+        return row;
+    }
+    public static CardPanel InputRow(string title, string hint, Control editor)
+    {
+        editor.AccessibleName = title;
+        return Row(title, Help(hint), new EntryFrame(editor), input: true);
     }
     public static TableLayoutPanel Field(string title, Control control, string? hint = null, bool frame = true)
     {
