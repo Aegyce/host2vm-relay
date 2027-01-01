@@ -13,7 +13,7 @@ internal sealed partial class SlimScrollHost : Panel
     private readonly Panel clip = new() { Margin = Padding.Empty, TabStop = false };
     private readonly System.Windows.Forms.Timer idle = new() { Interval = 1100 };
     private readonly bool editor;
-    private bool sizing, showing, forwardingWheel;
+    private bool sizing, showing, forwardingWheel, pendingFit;
     private Axis hover, drag;
     private int grab;
     private int opacity;
@@ -37,7 +37,7 @@ internal sealed partial class SlimScrollHost : Panel
         if (view is ScrollEditor text) text.Scrolled += (_, _) => Reveal();
         if (view is ScrollableControl panel)
         {
-            panel.Layout += (_, _) => Invalidate();
+            panel.Layout += (_, _) => { Invalidate(); QueueFit(); };
             panel.Scroll += (_, _) => Reveal();
             panel.MouseWheel += (_, _) => Reveal();
         }
@@ -76,6 +76,20 @@ internal sealed partial class SlimScrollHost : Panel
 
     private int Gutter => Math.Max(8, UiTheme.Px(this, 15));
 
+    // Native scrollbar changes can finish after the client-size callback.
+    // Reconcile once after the layout pass, including when a filter changes
+    // the number of rows without resizing the host.
+    internal void QueueFit()
+    {
+        if (pendingFit || !Visible || !IsHandleCreated || sizing || IsDisposed || Disposing) return;
+        pendingFit = true;
+        BeginInvoke(() =>
+        {
+            pendingFit = false;
+            if (!IsDisposed && Visible && view.ClientSize != clip.Size) FitView();
+        });
+    }
+
     private void FitView()
     {
         if (sizing || view is null || IsDisposed || Disposing || view.IsDisposed) return;
@@ -101,7 +115,7 @@ internal sealed partial class SlimScrollHost : Panel
     {
         if (!Visible || IsDisposed || Disposing || SystemInformation.HighContrast) return;
         showing = true;
-        opacity = 230;
+        opacity = 172;
         idle.Stop();
         idle.Interval = 1000;
         idle.Start();
@@ -160,7 +174,7 @@ internal sealed partial class SlimScrollHost : Panel
             var rect = axis == Axis.Vertical ? new Rectangle(clip.Right + inset, start, width, length)
                 : new Rectangle(start, clip.Bottom + inset, length, width);
             using var shape = UiTheme.Round(rect, width / 2F);
-            var color = UiTheme.Dark ? Color.FromArgb(153, 153, 153) : Color.FromArgb(119, 119, 119);
+            var color = drag == axis ? UiTheme.Accent : UiTheme.Muted;
             using var brush = new SolidBrush(Color.FromArgb(hot ? 255 : opacity, color));
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e.Graphics.FillPath(brush, shape);

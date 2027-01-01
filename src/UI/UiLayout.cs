@@ -94,7 +94,7 @@ internal static class UiLayout
     public static CardPanel Row(string title, Label detail, Control action, string? glyph = null, bool input = false, Label? titleLabel = null)
     {
         var row = new CardPanel { AccessibleName = title, AccessibleRole = AccessibleRole.Grouping,
-            ColumnCount = 3, RowCount = 1, MinimumSize = UiTheme.Size(0, 88), Padding = UiTheme.Spacing(27, 23, 27, 23) };
+            ColumnCount = 3, RowCount = 1, MinimumSize = UiTheme.Size(0, 76), Padding = UiTheme.Spacing(23, 16, 23, 16) };
         row.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -168,12 +168,46 @@ internal static class UiLayout
         }
         return bar;
     }
-    public static EntryFrame Filter(ComboBox filter, params string[] choices)
+    public static EntryFrame Search(TextBox input)
     {
-        filter.DropDownStyle = ComboBoxStyle.DropDownList;
-        filter.Items.AddRange(choices);
-        filter.SelectedIndex = 0;
-        return new EntryFrame(filter) { MinimumSize = UiTheme.Size(138, 44) };
+        var frame = new EntryFrame(input);
+        frame.ColumnCount = 2;
+        frame.ColumnStyles.Insert(0, new ColumnStyle(SizeType.AutoSize));
+        frame.SetColumn(input, 1);
+        var icon = Glyph("\uE721", 10);
+        icon.ForeColor = UiTheme.Muted;
+        icon.Margin = UiTheme.Spacing(2, 0, 12, 0);
+        icon.Click += (_, _) => input.Focus();
+        frame.Controls.Add(icon, 0, 0);
+        input.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape) { input.Clear(); e.SuppressKeyPress = true; }
+        };
+        return frame;
+    }
+    public static TableLayoutPanel RecordHeading(string title, params Control[] actions)
+    {
+        var heading = Heading(title, 21);
+        var bar = Tools(heading, actions);
+        bar.Margin = UiTheme.Spacing(0, 0, 0, 12);
+        return bar;
+    }
+    // Auto-sized rows keep wrapped text and actions reachable on small screens.
+    // Give the table everything left in the native scroll viewport.
+    public static void FillRecords(TableLayoutPanel page, Control table)
+    {
+        var viewport = page.Parent!;
+        void Fit()
+        {
+            if (!page.Visible || !table.Visible || viewport.IsDisposed) return;
+            int other = page.Controls.Cast<Control>().Where(c => c.Visible && c != table)
+                .Sum(c => c.Height + c.Margin.Vertical);
+            int height = Math.Max(UiTheme.Px(page, 168), viewport.ClientSize.Height - other - table.Margin.Vertical);
+            if (table.Height != height) table.Height = height;
+        }
+        page.Layout += (_, _) => Fit();
+        viewport.ClientSizeChanged += (_, _) => Fit();
+        page.VisibleChanged += (_, _) => Fit();
     }
     public static FlowLayoutPanel Actions(params Control[] controls)
     {

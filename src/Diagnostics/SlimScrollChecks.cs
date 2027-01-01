@@ -2,6 +2,7 @@ namespace Host2VMRelay;
 
 internal sealed partial class SlimScrollHost
 {
+    internal bool NativeBarsClipped => SystemInformation.HighContrast || (view.ClientSize == clip.Size && view.Location == Point.Empty);
     internal void VerifyScrolling(UiAcceptance audit, bool horizontal = false)
     {
         if (SystemInformation.HighContrast) return;

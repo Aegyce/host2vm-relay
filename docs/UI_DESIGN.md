@@ -2,13 +2,13 @@
 
 ## Direction
 
-The main window uses the Windows app theme at startup. The canvas, left navigation, blue accent, compact settings rows and status overview follow VMNotify. A native Windows title bar retains system resizing, snap and keyboard behavior.
+The main window uses the Windows app theme at startup. The settings rows and status overview follow VMNotify. The tinted sidebar, table headers, compact filters and full-height record views take cues from Clash Verge. A native Windows title bar retains system resizing, snap and keyboard behavior.
 
 ## Design tokens
 
 - Input and editor default: 9pt, configurable from 8 to 10.5pt. Heading sizes follow the body font proportionally.
 - ContentScale=0.8 adjusts logical design dimensions; the operating system effective DPI stays unchanged.
-- Static whitespace uses SpacingScale=0.6. Standard cards use 16 pixels of padding and 6 between rows at default scale.
+- Static whitespace uses SpacingScale=0.6. Standard cards use 13 pixels of padding and 6 between rows at default scale.
 - Typography, input frames, action buttons, editor frames and cards share factories. Native title-bar and taskbar icon sizes remain platform-driven.
 - The main window and standalone script workspace share a minimum design size of 1100 × 700, adjusted by content scale, font size and Windows DPI and bounded by the monitor work area. Reducing spacing cannot shrink the window below the space required by larger text.
 - Keep visible focus indication, hover/pressed/disabled states and normal Windows input/password/file picker behavior.
@@ -26,6 +26,8 @@ Navigation reveals the new page with a 120 ms ease-out fade. `PageFade` renders 
 Virtual machine configuration groups identity and tunnel preferences. Private-key fields appear only for key authentication. UDP is a separately selectable capability; connection state distinguishes partial availability and host fallback.
 
 The overview, sidebar, tray and inline details use the same `ConnectionPresentation`. A closed SSH session overrides any cached healthy lease and displays a red connection failure. UDP failure with TCP available is an explicit amber partial failure, including the startup/probe reason. Disabled UDP is not an error. Startup confirms the helper's protocol greeting before accepting its private SOCKS connection; remote exit 126 is reported as an execution-permission failure, and a startup timeout asks users to check pending VM security authorization.
+
+Record pages place actions alongside the heading, then show search and filters, a resizable table and a compact status bar. At default scale, rules use 32 px rows and log events use 28 px rows. Both respect the current font height and DPI. Expanded instructions, the archive panel and selected log details take space from the table until it reaches its minimum height. Short windows can then scroll the page.
 
 The rules table keeps source line identities when filtering or sorting. Edits, confirmed deletion and undo update the same draft as the bulk editor. Explicit save commits the draft and requests a Clash refresh.
 

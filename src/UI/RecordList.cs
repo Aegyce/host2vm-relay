@@ -11,6 +11,7 @@ internal sealed class RecordList : ListBox
 {
     private readonly bool rules;
     private int hover = -1;
+    private SlimScrollHost scroll = null!;
     public event EventHandler? Scrolled;
     public RecordList(bool rules)
     {
@@ -28,7 +29,7 @@ internal sealed class RecordList : ListBox
     }
     protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); UpdateHeight(); }
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); UpdateHeight(); }
-    private void UpdateHeight() => ItemHeight = Math.Max(Font.Height + 5, UiTheme.Px(this, rules ? 52 : 44));
+    private void UpdateHeight() => ItemHeight = Math.Max(Font.Height + UiTheme.Px(this, 8), UiTheme.Px(this, rules ? 40 : 35));
     public void ScrollTo(int index)
     {
         TopIndex = index;
@@ -74,7 +75,7 @@ internal sealed class RecordList : ListBox
         int Px(int value) => UiTheme.Px(this, value);
         Color primary = selected && SystemInformation.HighContrast ? SystemColors.HighlightText : UiTheme.Ink;
         Color muted = selected && SystemInformation.HighContrast ? primary : UiTheme.Muted;
-        int first = Px(rules ? 56 : 112), last = Px(rules ? 158 : 87);
+        int first = Px(rules ? 65 : 108), last = Px(rules ? 146 : 70);
         const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
         void Cell(string text, int x, int width, Color color)
@@ -87,7 +88,7 @@ internal sealed class RecordList : ListBox
             if (row is null) Cell("选择", Px(9), first - Px(9), muted);
             else
             {
-                int size = Px(19);
+                int size = Px(17);
                 var box = new Rectangle(Px(17), bounds.Y + (bounds.Height - size) / 2, size, size);
                 using var outline = new Pen(selected ? UiTheme.Accent : UiTheme.Muted, Math.Max(1, Px(1)));
                 using var path = UiTheme.Round(box, Px(4));
@@ -117,12 +118,21 @@ internal sealed class RecordList : ListBox
 
     public Label Empty { get; } = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
         ForeColor = UiTheme.Muted, Font = UiLayout.TextFont(11), Margin = Padding.Empty };
-    public Control BuildTable(int height)
+    public Control BuildTable()
     {
-        var group = new Panel { Height = UiTheme.Units(height), Margin = Padding.Empty, BackColor = UiTheme.Surface };
-        var head = new Panel { Dock = DockStyle.Top, Height = UiTheme.Units(42), BackColor = UiTheme.Field };
+        var group = new Panel { Height = UiTheme.Units(200), Margin = Padding.Empty, BackColor = UiTheme.Surface };
+        var head = new Panel { Dock = DockStyle.Top, Height = UiTheme.Units(37), BackColor = UiTheme.Field };
         head.Paint += (_, e) => PaintCells(e.Graphics, new Rectangle(0, 0, ClientSize.Width, head.Height), null, false);
-        var scroll = new SlimScrollHost(this);
+        ClientSizeChanged += (_, _) => head.Invalidate();
+        scroll = new SlimScrollHost(this);
+        void FitRows()
+        {
+            int available = group.ClientSize.Height - head.Height;
+            int gap = available >= ItemHeight ? available % ItemHeight : 0;
+            if (group.Padding.Bottom != gap) group.Padding = new Padding(0, 0, 0, gap);
+        }
+        group.ClientSizeChanged += (_, _) => FitRows();
+        head.SizeChanged += (_, _) => FitRows();
         group.Controls.Add(scroll);
         group.Controls.Add(Empty);
         group.Controls.Add(head);
@@ -132,16 +142,17 @@ internal sealed class RecordList : ListBox
     public DisplayRow[] Selection => SelectedItems.Cast<DisplayRow>().ToArray();
     public void Replace(DisplayRow[] rows, string empty, bool follow = false)
     {
+        hover = -1;
         BeginUpdate();
         try
         {
             Items.Clear();
             Items.AddRange(rows);
-            Parent!.Parent!.Visible = rows.Length > 0;
+            scroll.Visible = rows.Length > 0;
             Empty.Text = empty;
             Empty.Visible = rows.Length == 0;
             if (rows.Length > 0) TopIndex = follow ? Math.Max(0, rows.Length - Math.Max(1, ClientSize.Height / ItemHeight)) : 0;
         }
-        finally { EndUpdate(); }
+        finally { EndUpdate(); scroll.QueueFit(); }
     }
 }

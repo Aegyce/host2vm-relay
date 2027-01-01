@@ -250,6 +250,7 @@ public sealed partial class MainForm
             {
                 if (i == LogPage) SeedPreviewLog();
                 navigationButtons[i].PerformClick(); UiAcceptance.Settle(this); audit.Inspect(this, "page-" + i, pages.Pages[i]);
+                if (i == LogPage) VerifyRecordViewport(audit, pages.Pages[i], "logRows");
                 if (i == ConnectionPage)
                 {
                     var scroll = pages.Pages[ConnectionPage].Controls.Find("pageScroll", true).OfType<PageScrollPanel>().Single();
@@ -267,7 +268,9 @@ public sealed partial class MainForm
                 {
                     pages.Pages[i].Controls.Find("ruleSearch", true).Single().Focus();
                     ruleText.Text = "code.example.com\r\n*.internal.example\r\n10.20.0.0/16\r\n192.0.2.1";
+                    ruleText.Text += string.Concat(Enumerable.Range(1, 32).Select(n => $"\r\nservice-{n}.example.com"));
                     audit.Inspect(this, "rules-list", pages.Pages[i]);
+                    VerifyRecordViewport(audit, pages.Pages[i], "ruleRows");
                     var batch = pages.Pages[i].Controls.Find("bulkRules", true).OfType<Button>().Single();
                     batch.PerformClick();
                     ruleText.Text = string.Join("\r\n", Enumerable.Repeat("# " + new string('a', 260), 80));

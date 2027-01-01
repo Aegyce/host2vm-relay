@@ -9,7 +9,7 @@ public sealed partial class MainForm
     private Label? pageTitle;
     private bool changingShell;
     private bool shellLayoutReady;
-    private int SidebarWidth => CompactNavigation ? 86 : 250;
+    private int SidebarWidth => CompactNavigation ? 86 : 222;
     private bool CompactNavigation => ClientSize.Width < UiTheme.Px(this, 1030) && !SystemInformation.HighContrast;
     private const int OverviewPage = 0, ConnectionPage = 1, RulesPage = 2, ClashPage = 3,
         LogPage = 4, SettingsPage = 5, AboutPageIndex = 6;
@@ -19,7 +19,7 @@ public sealed partial class MainForm
     private void BuildShell()
     {
         shellBody = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.Units(250)));
+        shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.Units(222)));
         shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shellBody.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty,
@@ -53,9 +53,9 @@ public sealed partial class MainForm
         contentArea.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         contentArea.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         contentArea.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        pageTitle = UiLayout.Heading(PageTitles[0], 24);
+        pageTitle = UiLayout.Heading(PageTitles[0], 21);
         pageTitle.Name = "pageTitle";
-        pageTitle.Margin = UiTheme.Spacing(0, 0, 0, 24);
+        pageTitle.Margin = UiTheme.Spacing(0, 0, 0, 16);
         contentArea.Controls.Add(pageTitle, 0, 0);
         contentArea.Controls.Add(pages, 0, 1);
         feed.Margin = UiTheme.Spacing(0, 10, 0, 0);
@@ -83,7 +83,9 @@ public sealed partial class MainForm
     {
         int index = pages.SelectedIndex;
         if (index < 0 || pageTitle is null) return;
-        pageTitle.Text = PageTitles[index]; UpdateFeedbackVisibility();
+        pageTitle.Text = PageTitles[index];
+        pageTitle.Visible = index is not RulesPage and not LogPage;
+        UpdateFeedbackVisibility();
         if (index == OverviewPage) RefreshOverview();
         foreach (var button in navigationButtons) button.Selected = button.PageIndex == index;
         if (navigationButtons[index].Parent == navigation) navigation!.ScrollControlIntoView(navigationButtons[index]);

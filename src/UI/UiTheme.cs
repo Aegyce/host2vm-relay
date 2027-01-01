@@ -28,20 +28,20 @@ internal static class UiTheme
     }
     private static Color Tone(int light, int dark, Color contrast) =>
         SystemInformation.HighContrast ? contrast : Color.FromArgb(unchecked((int)0xff000000) | (Dark ? dark : light));
-    public static Color Canvas => Tone(0xf3f3f3, 0x202020, SystemColors.Window);
-    public static Color Sidebar => Canvas;
-    public static Color Surface => Tone(0xffffff, 0x2b2b2b, SystemColors.Window);
-    public static Color Field => Tone(0xfafafa, 0x373737, SystemColors.Window);
-    public static Color Ink => Tone(0x1a1a1a, 0xf2f2f2, SystemColors.WindowText);
-    public static Color Muted => Tone(0x666666, 0xc4c4c4, SystemColors.WindowText);
-    public static Color Line => Tone(0xe8e8e8, 0x2b2b2b, SystemColors.WindowText);
-    public static Color Outline => Tone(0xcfcfcf, 0x505050, SystemColors.WindowText);
-    public static Color Accent => Tone(0x0067c0, 0x4cc2ff, SystemColors.Highlight);
+    public static Color Canvas => Tone(0xf5f7fb, 0x1e1f26, SystemColors.Window);
+    public static Color Sidebar => Tone(0xeceff7, 0x2c2e3a, SystemColors.Window);
+    public static Color Surface => Tone(0xffffff, 0x272934, SystemColors.Window);
+    public static Color Field => Tone(0xffffff, 0x303340, SystemColors.Window);
+    public static Color Ink => Tone(0x20263a, 0xf1f3fb, SystemColors.WindowText);
+    public static Color Muted => Tone(0x59647a, 0xb6bdd1, SystemColors.WindowText);
+    public static Color Line => Tone(0xdde3ef, 0x343744, SystemColors.WindowText);
+    public static Color Outline => Tone(0xc9d1e0, 0x4e5467, SystemColors.WindowText);
+    public static Color Accent => Tone(0x305fc8, 0x8daeff, SystemColors.Highlight);
     public static Color AccentText => Tone(0xffffff, 0x000000, SystemColors.HighlightText);
-    public static Color Hover => Tone(0xebebeb, 0x323232, SystemColors.Control);
-    public static Color Selection => Tone(0xe7e7e7, 0x393939, SystemColors.Highlight);
-    public static Color Info => Tone(0xe4f1fc, 0x263e50, SystemColors.Highlight);
-    public static Color Separator => Tone(0xeeeeee, 0x393939, SystemColors.WindowText);
+    public static Color Hover => Tone(0xe6ecfa, 0x363a4a, SystemColors.Control);
+    public static Color Selection => Tone(0xd8e4ff, 0x384e7e, SystemColors.Highlight);
+    public static Color Info => Tone(0xdce8ff, 0x314365, SystemColors.Highlight);
+    public static Color Separator => Tone(0xe9edf6, 0x343744, SystemColors.WindowText);
     public static Color Success => Tone(0x107c41, 0x6ccb86, SystemColors.WindowText);
     public static Color Warning => Tone(0x915300, 0xffc36b, SystemColors.WindowText);
     public static Color Failure => Tone(0xb42318, 0xff9999, SystemColors.WindowText);
@@ -79,7 +79,7 @@ internal class CardPanel : TableLayoutPanel
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
         AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; Dock = DockStyle.Top;
         ColumnCount = 1; ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        Padding = UiTheme.Spacing(27); Margin = UiTheme.Spacing(0, 0, 0, 10);
+        Padding = UiTheme.Spacing(21); Margin = UiTheme.Spacing(0, 0, 0, 10);
         BackColor = UiTheme.Surface; ForeColor = UiTheme.Ink;
     }
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -229,7 +229,7 @@ internal sealed class NavigationButton : ActionButton
     }
     protected override Color FillColor => Selected ? UiTheme.Selection : Hot ? UiTheme.Hover : UiTheme.Sidebar;
     protected override Color BorderColor => FillColor;
-    protected override Color TextColor => UiTheme.Ink;
+    protected override Color TextColor => Selected && !UiTheme.Dark ? UiTheme.Accent : UiTheme.Ink;
     protected override void PaintCaption(Graphics graphics)
     {
         int left = UiTheme.Px(this, 60);

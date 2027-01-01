@@ -131,6 +131,8 @@ internal sealed class UiAcceptance
         Check(form.AutoScaleMode == AutoScaleMode.Dpi, "DPI automatic scaling remains enabled");
         Check(form.DeviceDpi == TargetDpi, "requested managed DPI is active");
         var visible = All(region ?? form).Where(c => c.Visible).ToArray();
+        foreach (var host in visible.OfType<SlimScrollHost>())
+            Check(host.NativeBarsClipped, "scroll host clips native bars: " + host.Controls[0].Controls[0].Name);
         var measurements = new List<object>();
         foreach (var c in visible)
         {

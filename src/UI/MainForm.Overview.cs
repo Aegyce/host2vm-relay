@@ -13,8 +13,8 @@ public sealed partial class MainForm
     private void BuildOverview()
     {
         var page = PageContent("概览");
-        var hero = new CardPanel { ColumnCount = 2, RowCount = 1, Padding = UiTheme.Spacing(40),
-            Margin = UiTheme.Spacing(0, 0, 0, 34), AccessibleRole = AccessibleRole.Grouping, AccessibleName = "中继状态" };
+        var hero = new CardPanel { ColumnCount = 2, RowCount = 1, Padding = UiTheme.Spacing(26),
+            Margin = UiTheme.Spacing(0, 0, 0, 16), AccessibleRole = AccessibleRole.Grouping, AccessibleName = "中继状态" };
         hero.ColumnStyles[0] = new ColumnStyle(SizeType.AutoSize);
         hero.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         hero.RowStyles.Add(new RowStyle(SizeType.AutoSize));

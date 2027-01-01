@@ -2,6 +2,14 @@ namespace Host2VMRelay;
 
 public sealed partial class MainForm
 {
+    private static void VerifyRecordViewport(UiAcceptance audit, Panel page, string name)
+    {
+        var rows = page.Controls.Find(name, true).OfType<RecordList>().Single();
+        int capacity = rows.ClientSize.Height / rows.ItemHeight;
+        audit.Check(capacity >= 3, $"visible complete rows at {audit.TargetDpi} DPI = {capacity}");
+        if (rows.Items.Count > capacity) ((SlimScrollHost)rows.Parent!.Parent!).VerifyScrolling(audit);
+    }
+
     private void VerifyRuleActions(UiAcceptance audit)
     {
         var page = pages.Pages[RulesPage];
@@ -17,6 +25,13 @@ public sealed partial class MainForm
         audit.Check(rows.Items.Count == 3 && rows.Selection.Single().Value == "192.0.2.8", "create selects the new rule");
         Click("editRule"); input.Text = "*.corp.example"; Click("applyRule");
         audit.Check(ruleText.Text.Contains("*.corp.example") && !ruleText.Text.Contains("192.0.2.8"), "update replaces only the selected rule");
+        var filter = Get<RecordFilter>("ruleKind");
+        filter.SelectedIndex = 2;
+        audit.Check(rows.Items.Count == 1 && ((DisplayRow)rows.Items[0]).Value == "*.corp.example", "rule type filter keeps only suffix matches");
+        filter.SelectedIndex = 0;
+        Click("ruleHelp");
+        audit.Check(Get<Button>("checkClashRuleStatus").Visible, "Clash rule verification remains accessible");
+        Click("ruleHelp");
         Get<TextBox>("ruleSearch").Text = "example";
         Click("sortRules"); Click("selectRules");
         audit.Check(rows.SelectedIndices.Count == 2, "select all only includes filtered rules");
@@ -46,6 +61,16 @@ public sealed partial class MainForm
         refreshLog();
         UiAcceptance.Settle(this);
         audit.Check(list.Items.Count == 41 && list.TopIndex > 0 && ((DisplayRow)list.Items[^1]).Kind == "警告", "logs follow newest row at bottom");
+        var archive = page.Controls.Find("logArchive", true).OfType<Button>().Single();
+        archive.PerformClick();
+        UiAcceptance.Settle(this);
+        audit.Check(page.Controls.Find("openDailyLog", true).Single().Visible && !pauseLogDisplay
+            && list.TopIndex + list.ClientSize.Height / list.ItemHeight >= list.Items.Count, "archive opens without losing the latest event");
+        archive.PerformClick();
+        var level = page.Controls.Find("logLevel", true).OfType<RecordFilter>().Single();
+        level.SelectedIndex = 2;
+        audit.Check(list.Items.Count == 1 && ((DisplayRow)list.Items[0]).Kind == "警告", "severity filter isolates warnings");
+        level.SelectedIndex = 0;
         list.ScrollTo(0);
         audit.Check(pauseLogDisplay, "scrolling back suspends follow mode");
         search.Text = "UDP";
@@ -61,7 +86,7 @@ public sealed partial class MainForm
         journal.Clear();
         Log("INFO 中继已启动，等待连接。");
         Log("INFO 已加载本地转发规则。");
-        Log("INFO TCP  192.0.2.8:443");
+        for (int i = 1; i <= 28; i++) Log($"INFO TCP  192.0.2.{i}:443");
         Log("WARNING UDP 健康检查延迟，正在重试。");
         Log("INFO TCP / UDP 中继已恢复。");
         refreshLog();

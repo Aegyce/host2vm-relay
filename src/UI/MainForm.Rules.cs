@@ -7,41 +7,64 @@ public sealed partial class MainForm
         var page = PageContent("转发规则");
         var summary = UiLayout.Help(""); summary.Name = "ruleSummary";
         var search = new TextBox { Name = "ruleSearch", PlaceholderText = "搜索域名、IP 或网段", AccessibleName = "搜索规则" };
-        var kind = new ComboBox { Name = "ruleKind", AccessibleName = "按类型筛选" };
-        var filter = UiLayout.Filter(kind, "全部类型", "精确域名", "域名及子域", "IP 地址", "网段", "格式错误");
-        var add = UiLayout.Primary("＋ 添加规则", 132); add.Name = "addRule";
-        var batch = UiLayout.Button("批量编辑", 110); batch.Name = "bulkRules";
-        var tools = UiLayout.Tools(new EntryFrame(search), filter, batch, add);
+        var kind = new RecordFilter("ruleKind", "按类型筛选", "全部类型", "精确域名", "域名及子域", "IP 地址", "网段", "格式错误");
+        var add = UiLayout.Primary("＋ 添加规则", 113); add.Name = "addRule";
+        var batch = UiLayout.Button("批量编辑", 96); batch.Name = "bulkRules";
+        var help = UiLayout.Button("说明", 72); help.Name = "ruleHelp";
+        connectionTip.SetToolTip(help, "查看填写示例和 Clash 规则应用情况");
+        var heading = UiLayout.RecordHeading("转发规则", help, batch, add);
         var list = new RecordList(true);
-        var table = list.BuildTable(325);
-        var edit = UiLayout.Button("编辑", 80); edit.Name = "editRule";
-        var delete = UiLayout.Button("删除", 80); delete.Name = "deleteRules";
+        var table = list.BuildTable();
+        var edit = UiLayout.Button("编辑", 59); edit.Name = "editRule";
+        var delete = UiLayout.Button("删除", 59); delete.Name = "deleteRules";
         var all = UiLayout.Button("全选", 80); all.Name = "selectRules";
         var sort = UiLayout.Button("原始顺序", 112); sort.Name = "sortRules";
-        var selection = UiLayout.Help("");
-        var actions = UiLayout.Tools(selection, sort, all, edit, delete);
-        actions.Margin = UiTheme.Spacing(0, 14, 0, 0);
-        var grid = UiLayout.Card("规则列表", "", table, actions);
-        var undo = UiLayout.Button("撤销", 80); undo.Name = "undoRules";
-        var copy = UiLayout.Button("复制规则", 112);
-        var save = UiLayout.Primary("保存规则", 120); save.Name = "saveRules";
-        var footer = UiLayout.Tools(summary, undo, copy, save);
-        footer.Margin = UiTheme.Spacing(0, 10, 0, 18);
+        var undo = UiLayout.Button("撤销", 59); undo.Name = "undoRules";
+        var copy = UiLayout.Button("复制", 59);
+        var save = UiLayout.Primary("保存规则", 98); save.Name = "saveRules";
+        var tools = UiLayout.Tools(UiLayout.Search(search), kind, sort, all);
+        var footer = UiLayout.Tools(summary, edit, delete, undo, copy, save);
+        footer.Margin = UiTheme.Spacing(0, 10, 0, 0);
+        footer.RowCount = 2;
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        footer.ClientSizeChanged += (_, _) =>
+        {
+            bool compact = footer.ClientSize.Width < UiTheme.Px(footer, 675);
+            if (compact == (footer.GetRow(summary) == 1)) return;
+            footer.SuspendLayout();
+            footer.SetRow(summary, compact ? 1 : 0);
+            footer.SetColumnSpan(summary, compact ? footer.ColumnCount : 1);
+            footer.ResumeLayout(true);
+        };
         var input = new TextBox { Name = "ruleValue", AccessibleName = "转发目标", PlaceholderText = "例如 *.example.com 或 10.20.0.0/16" };
         var prompt = UiLayout.Help("");
         var cancel = UiLayout.Button("取消", 84); cancel.Name = "cancelRule";
         var apply = UiLayout.Primary("添加", 104); apply.Name = "applyRule";
         var form = UiLayout.Card("添加规则", "每次输入一个域名、IP 或网段。类型将自动识别。",
             new EntryFrame(input), UiLayout.Tools(prompt, cancel, apply));
+        var invalid = UiLayout.Help("");
+        invalid.Visible = false;
+        invalid.ForeColor = UiTheme.Failure;
         var bulk = UiLayout.Card("批量编辑", "每行一个目标，# 开头的注释会保留。保存前可以切回列表核对。",
-            UiLayout.Editor(ruleText, 315));
+            UiLayout.Editor(ruleText, 315), invalid);
         ruleText.AccessibleName = "转发规则编辑器";
         ruleText.MaxLength = int.MaxValue;
         var confirm = UiLayout.Primary("确认删除", 120); confirm.Name = "confirmDelete";
         var keep = UiLayout.Button("取消", 80);
         var impact = UiLayout.Help("");
         var removal = UiLayout.Tools(impact, keep, confirm);
-        foreach (var item in new Control[] { tools, form, removal, grid, bulk, footer }) UiLayout.Add(page, item);
+        var guide = UiLayout.Stack();
+        UiLayout.Add(guide, UiLayout.Card("填写示例", "精确域名  code.example.com    ·    域名及子域  *.example.com\n单个 IP  10.20.30.40    ·    网段  10.20.30.0/24",
+            UiLayout.Help("不填写协议、端口或路径。保存后无需重新粘贴脚本，服务模式可能需要在 Clash 中重新应用配置。")));
+        UiLayout.Add(guide, BuildClashRuleStatus());
+        guide.Visible = false;
+        help.Click += (_, _) =>
+        {
+            guide.Visible = !guide.Visible;
+            help.Text = help.AccessibleName = guide.Visible ? "收起" : "说明";
+        };
+        foreach (var item in new Control[] { heading, guide, tools, form, removal, table, bulk, footer }) UiLayout.Add(page, item);
+        UiLayout.FillRecords(page, table);
         form.Visible = removal.Visible = bulk.Visible = false;
 
         var rows = new List<DisplayRow>();
@@ -51,7 +74,7 @@ public sealed partial class MainForm
             if (snapshots.Count == 30) snapshots.RemoveAt(0);
             snapshots.Add(text);
         }
-        string beforeBulk = "";
+        string beforeBulk = "", status = "";
         int order = 0, editing = -1;
         bool bulkMode = false, selecting = false;
         int[] deleting = Array.Empty<int>();
@@ -72,8 +95,12 @@ public sealed partial class MainForm
             if (selecting) return;
             int n = list.SelectedIndices.Count;
             edit.Enabled = n == 1; delete.Enabled = n > 0; all.Enabled = list.Items.Count != 0;
-            all.Text = n > 0 && n == list.Items.Count ? "取消全选" : "全选";
-            selection.Text = n > 0 ? $"已选 {n} 项" : $"显示 {list.Items.Count} / {rows.Count} 项";
+            all.Text = all.AccessibleName = n > 0 && n == list.Items.Count ? "取消全选" : "全选";
+            copy.ClearFeedback();
+            copy.AccessibleName = n > 0 ? "复制所选" : "复制全部";
+            connectionTip.SetToolTip(copy, copy.AccessibleName);
+            string scope = list.Items.Count < rows.Count ? $" · 匹配 {list.Items.Count}" : "";
+            summary.Text = status + scope + (n > 0 ? $" · 已选 {n}" : "");
         }
         void Filter()
         {
@@ -91,11 +118,18 @@ public sealed partial class MainForm
             try
             {
                 int count = Rules.Compile(ruleText.Text).Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(line => !line.StartsWith('#'));
-                summary.Text = $"{count} 条规则 · " + (dirty ? "有未保存的更改" : "已保存");
+                summary.Text = $"{count} 条规则 · " + (dirty ? "未保存" : "已保存");
                 summary.ForeColor = dirty ? UiTheme.Accent : UiTheme.Muted;
             }
-            catch (FormatException) { valid = false; summary.Text = "规则格式待修正"; summary.ForeColor = UiTheme.Warning; }
-            rulesSummary.Text = summary.Text;
+            catch (FormatException ex)
+            {
+                valid = false;
+                summary.Text = "规则格式待修正";
+                summary.ForeColor = UiTheme.Warning;
+                invalid.Text = ex.Message.Length > 120 ? ex.Message[..120] + "…" : ex.Message;
+            }
+            invalid.Visible = !valid;
+            status = rulesSummary.Text = summary.Text;
             save.Enabled = dirty && valid;
             undo.Enabled = bulkMode ? ruleText.Text != beforeBulk : dirty || snapshots.Count > 0;
             copy.Enabled = ruleText.TextLength > 0;
@@ -124,7 +158,7 @@ public sealed partial class MainForm
         {
             form.Visible = entry;
             removal.Visible = removing;
-            tools.Enabled = grid.Enabled = footer.Enabled = !entry && !removing;
+            heading.Enabled = tools.Enabled = table.Enabled = footer.Enabled = !entry && !removing;
         }
         void BeginEdit(bool create)
         {
@@ -202,7 +236,8 @@ public sealed partial class MainForm
         {
             if (e.KeyCode == Keys.Delete) { e.SuppressKeyPress = true; DeleteSelected(); }
             if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; BeginEdit(false); }
-            if (e.Control && e.KeyCode == Keys.A) { e.SuppressKeyPress = true; all.PerformClick(); }
+            if (e.Control && e.KeyCode == Keys.A) { e.SuppressKeyPress = true; if (list.SelectedIndices.Count < list.Items.Count) all.PerformClick(); }
+            if (e.Control && e.KeyCode == Keys.C) { e.SuppressKeyPress = true; if (list.SelectedIndices.Count > 0) copy.PerformClick(); }
         };
         sort.Click += (_, _) => { order = (order + 1) % 3; sort.Text = new[] { "原始顺序", "目标 ↑", "目标 ↓" }[order]; Filter(); };
         batch.Click += (_, _) =>
@@ -211,7 +246,10 @@ public sealed partial class MainForm
             if (bulkMode) beforeBulk = ruleText.Text;
             else if (beforeBulk != ruleText.Text) Remember(beforeBulk);
             batch.Text = bulkMode ? "返回列表" : "批量编辑";
-            add.Visible = search.Enabled = kind.Enabled = grid.Visible = !bulkMode;
+            add.Visible = tools.Visible = table.Visible = edit.Visible = delete.Visible = !bulkMode;
+            copy.ClearFeedback();
+            copy.AccessibleName = "复制全部";
+            connectionTip.SetToolTip(copy, copy.AccessibleName);
             bulk.Visible = bulkMode;
             if (bulkMode) ruleText.Focus();
             RefreshRules();
@@ -242,11 +280,17 @@ public sealed partial class MainForm
             }
             catch (Exception ex) { Error(ex); }
         };
-        copy.Click += (_, _) => { try { Clipboard.SetText(ruleText.Text); copy.ShowFeedback("✓ 已复制"); } catch (Exception ex) { Error(ex); } };
-        ruleText.TextChanged += (_, _) => RefreshRules();
+        copy.Click += (_, _) =>
+        {
+            try
+            {
+                Clipboard.SetText(!bulkMode && list.SelectedIndices.Count > 0
+                    ? string.Join(Environment.NewLine, list.Selection.Select(row => row.Value)) : ruleText.Text);
+                copy.ShowFeedback("✓");
+            }
+            catch (Exception ex) { Error(ex); }
+        };
+        ruleText.TextChanged += (_, _) => { save.ClearFeedback(); RefreshRules(); };
         RefreshRules();
-        UiLayout.Add(page, BuildClashRuleStatus());
-        UiLayout.Add(page, UiLayout.Card("填写示例", "精确域名  code.example.com    ·    域名及子域  *.example.com\n单个 IP  10.20.30.40    ·    网段  10.20.30.0/24",
-            UiLayout.Help("不填写协议、端口或路径。保存后无需重新粘贴脚本，服务模式可能需要在 Clash 中重新应用配置。")));
     }
 }

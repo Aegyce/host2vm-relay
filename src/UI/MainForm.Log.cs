@@ -10,13 +10,14 @@ public sealed partial class MainForm
     {
         var page = PageContent("运行日志");
         var search = new TextBox { Name = "logSearch", PlaceholderText = "搜索时间、地址或事件", AccessibleName = "搜索实时日志" };
-        var level = new ComboBox { Name = "logLevel", AccessibleName = "筛选级别" };
-        var filter = UiLayout.Filter(level, "全部级别", "信息", "警告", "错误");
-        var pause = UiLayout.Button("暂停显示", 112); pause.Name = "pauseLog";
-        var latest = UiLayout.Primary("回到最新", 112); latest.Name = "latestLog";
-        UiLayout.Add(page, UiLayout.Tools(new EntryFrame(search), filter, pause, latest));
+        var level = new RecordFilter("logLevel", "筛选级别", "全部级别", "信息", "警告", "错误");
+        var pause = UiLayout.Button("暂停显示", 98); pause.Name = "pauseLog";
+        var latest = UiLayout.Primary("回到最新", 98); latest.Name = "latestLog";
+        var archive = UiLayout.Button("归档", 74); archive.Name = "logArchive";
+        UiLayout.Add(page, UiLayout.RecordHeading("运行日志", archive, pause, latest));
+        UiLayout.Add(page, UiLayout.Tools(UiLayout.Search(search), level));
         var list = new RecordList(false);
-        var table = list.BuildTable(340);
+        var table = list.BuildTable();
         var counter = UiLayout.Help(""); counter.Name = "logSummary";
         var copy = UiLayout.Button("复制", 92);
         var export = UiLayout.Button("导出", 84);
@@ -25,8 +26,7 @@ public sealed partial class MainForm
         var preview = UiLayout.Editor(detail, 100, true);
         preview.Visible = false;
         var toolbar = UiLayout.Tools(counter, copy, export, clear);
-        toolbar.Margin = UiTheme.Spacing(0, 14, 0, 0);
-        UiLayout.Add(page, UiLayout.Card("实时记录", "", table, preview, toolbar));
+        toolbar.Margin = UiTheme.Spacing(0, 10, 0, 0);
         var feedback = UiLayout.Help("");
         feedback.Visible = false;
         UiLayout.Add(page, feedback);
@@ -43,8 +43,17 @@ public sealed partial class MainForm
         var archiveError = UiLayout.Help("");
         archiveError.Visible = false;
         archiveError.ForeColor = UiTheme.Failure;
-        UiLayout.Add(page, UiLayout.Card("每日归档", "按本机日期自动保存完整日志。清空列表不影响归档。分享前请检查地址和用户名。",
-            UiLayout.Tools(new EntryFrame(date), open, folder), archiveError));
+        var archivePanel = UiLayout.Card("每日归档", "按本机日期自动保存完整日志。清空列表不影响归档。分享前请检查地址和用户名。",
+            UiLayout.Tools(new EntryFrame(date), open, folder));
+        archivePanel.Visible = false;
+        archive.Click += (_, _) =>
+        {
+            archivePanel.Visible = !archivePanel.Visible;
+            archive.Text = archive.AccessibleName = archivePanel.Visible ? "收起" : "归档";
+            if (archivePanel.Visible) date.Value = DateTime.Today;
+        };
+        foreach (var item in new Control[] { archivePanel, archiveError, table, preview, toolbar }) UiLayout.Add(page, item);
+        UiLayout.FillRecords(page, table);
         string[] snapshot = Array.Empty<string>();
         int revision = -1;
         bool updating = false;
@@ -64,8 +73,8 @@ public sealed partial class MainForm
             {
                 var rows = snapshot.Select(Parse).Where(r => (level.SelectedIndex == 0 || r.Kind == level.Text)
                     && snapshot[r.Id].Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
-                list.Replace(rows, snapshot.Length == 0 ? "暂无日志，连接和操作记录将显示在这里" : "未找到匹配的记录", true);
                 preview.Visible = false;
+                list.Replace(rows, snapshot.Length == 0 ? "暂无日志，连接和操作记录将显示在这里" : "未找到匹配的记录", true);
                 copy.Enabled = export.Enabled = rows.Length > 0;
                 clear.Enabled = snapshot.Length > 0;
                 copy.Text = "复制";
@@ -93,6 +102,11 @@ public sealed partial class MainForm
             Notice("");
             refreshLog();
         }
+        list.ClientSizeChanged += (_, _) =>
+        {
+            if (!updating && !pauseLogDisplay && list.Items.Count > 0 && list.IsHandleCreated)
+                list.TopIndex = Math.Max(0, list.Items.Count - Math.Max(1, list.ClientSize.Height / list.ItemHeight));
+        };
         list.Scrolled += (_, _) =>
         {
             if (!updating && list.TopIndex + Math.Max(1, list.ClientSize.Height / list.ItemHeight) < list.Items.Count) Pause();
@@ -101,9 +115,9 @@ public sealed partial class MainForm
         {
             if (updating) return;
             var selected = list.Selection;
+            if (selected.Length > 0) Pause();
             preview.Visible = selected.Length > 0;
-            if (selected.Length == 0) { copy.Text = "复制"; return; }
-            Pause();
+            if (selected.Length == 0) { copy.Text = "复制"; counter.Text = $"已暂停  ·  {list.Items.Count} 行  ·  归档继续"; return; }
             detail.Text = string.Join(Environment.NewLine, selected.Select(r => snapshot[r.Id]));
             copy.Text = "复制所选";
             counter.Text = $"已暂停  ·  选中 {selected.Length} 行";
