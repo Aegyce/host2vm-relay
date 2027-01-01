@@ -25,8 +25,7 @@ public sealed partial class MainForm
         var detail = new ScrollEditor { Name = "logDetail", AccessibleName = "所选日志原文" };
         var preview = UiLayout.Editor(detail, 100, true);
         preview.Visible = false;
-        var toolbar = UiLayout.Tools(counter, copy, export, clear);
-        toolbar.Margin = UiTheme.Spacing(0, 18, 0, 0);
+        var toolbar = UiLayout.RecordFooter(counter, copy, export, clear);
         var feedback = UiLayout.Help("");
         feedback.Visible = false;
         UiLayout.Add(page, feedback);

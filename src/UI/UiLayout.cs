@@ -157,6 +157,25 @@ internal static class UiLayout
         };
         return frame;
     }
+    // Give status text its own line at narrow widths. Changing from live to
+    // paused must not resize the list in the middle of a scrollbar drag.
+    public static TableLayoutPanel RecordFooter(Label summary, params Control[] actions)
+    {
+        var footer = Tools(summary, actions);
+        footer.Margin = UiTheme.Spacing(0, 18, 0, 0);
+        footer.RowCount = 2;
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        footer.ClientSizeChanged += (_, _) =>
+        {
+            bool compact = footer.ClientSize.Width < UiTheme.Px(footer, 700);
+            if (compact == (footer.GetRow(summary) == 1)) return;
+            footer.SuspendLayout();
+            footer.SetRow(summary, compact ? 1 : 0);
+            footer.SetColumnSpan(summary, compact ? footer.ColumnCount : 1);
+            footer.ResumeLayout(true);
+        };
+        return footer;
+    }
     public static TableLayoutPanel RecordHeading(string title, params Control[] actions)
     {
         var heading = Heading(title, 21);

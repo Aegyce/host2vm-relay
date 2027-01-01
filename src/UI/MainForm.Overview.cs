@@ -43,11 +43,32 @@ public sealed partial class MainForm
         var integration = settings.Standalone
             ? Shortcut(ClashPage, "独立分流", tunnelStatus, "组件与检测")
             : Shortcut(ClashPage, "Clash 接入", UiLayout.Help("生成脚本，检查分流是否生效。"), "接入与检测");
-        UiLayout.Add(page, UiLayout.Pair(
+        UiLayout.Add(page, Shortcuts(
             Shortcut(ConnectionPage, "虚拟机", hostSummary, "管理连接"),
             Shortcut(RulesPage, "转发规则", rulesSummary, "编辑规则")));
-        UiLayout.Add(page, UiLayout.Pair(integration,
+        UiLayout.Add(page, Shortcuts(integration,
             Shortcut(SettingsPage, "定时连接", scheduleOverview, "设置时段")));
+
+        Control Shortcuts(Control left, Control right)
+        {
+            var pair = UiLayout.Pair(left, right);
+            pair.RowCount = 2;
+            pair.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            pair.ClientSizeChanged += (_, _) =>
+            {
+                bool stack = pair.Width < UiTheme.Px(pair, 760);
+                if (stack == (pair.GetRow(right) == 1)) return;
+                pair.SuspendLayout();
+                pair.SetCellPosition(right, stack ? new(0, 1) : new(1, 0));
+                pair.SetColumnSpan(left, stack ? 2 : 1);
+                pair.SetColumnSpan(right, stack ? 2 : 1);
+                left.Margin = stack ? new Padding(0, 0, 0, UiTheme.Px(pair, 10))
+                    : new Padding(0, 0, UiTheme.Px(pair, 6), 0);
+                right.Margin = stack ? Padding.Empty : new Padding(UiTheme.Px(pair, 6), 0, 0, 0);
+                pair.ResumeLayout(true);
+            };
+            return pair;
+        }
 
         Control Shortcut(int index, string title, Label summary, string caption)
         {

@@ -23,19 +23,7 @@ public sealed partial class MainForm
         var copy = UiLayout.Button("复制", 59);
         var save = UiLayout.Primary("保存规则", 98); save.Name = "saveRules";
         var tools = UiLayout.Tools(UiLayout.Search(search), kind, sort, all);
-        var footer = UiLayout.Tools(summary, edit, delete, undo, copy, save);
-        footer.Margin = UiTheme.Spacing(0, 18, 0, 0);
-        footer.RowCount = 2;
-        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        footer.ClientSizeChanged += (_, _) =>
-        {
-            bool compact = footer.ClientSize.Width < UiTheme.Px(footer, 675);
-            if (compact == (footer.GetRow(summary) == 1)) return;
-            footer.SuspendLayout();
-            footer.SetRow(summary, compact ? 1 : 0);
-            footer.SetColumnSpan(summary, compact ? footer.ColumnCount : 1);
-            footer.ResumeLayout(true);
-        };
+        var footer = UiLayout.RecordFooter(summary, edit, delete, undo, copy, save);
         var input = new TextBox { Name = "ruleValue", AccessibleName = "转发目标", PlaceholderText = "例如 *.example.com 或 10.20.0.0/16" };
         var prompt = UiLayout.Help("");
         var cancel = UiLayout.Button("取消", 84); cancel.Name = "cancelRule";

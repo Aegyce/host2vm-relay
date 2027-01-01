@@ -57,8 +57,8 @@ public sealed partial class MainForm
         auth.SelectedIndexChanged += (_, _) => UpdateAuthentication();
         UpdateAuthentication();
         UiLayout.Add(page, UiLayout.Card("SSH 登录", "填写 Windows 能访问的虚拟机 IPv4 或 IPv6 地址。",
-            UiLayout.Pair(UiLayout.Field("虚拟机地址", host), UiLayout.Field("SSH 端口", port), 65),
-            UiLayout.Pair(UiLayout.Field("登录用户", user), UiLayout.Field("认证方式", auth, frame: false), 65),
+            UiLayout.Pair(UiLayout.Field("虚拟机地址", host), UiLayout.Field("SSH 端口", port), 56),
+            UiLayout.Pair(UiLayout.Field("登录用户", user), UiLayout.Field("认证方式", auth, frame: false), 56),
             keyField, passwordField, remember, UiLayout.Help("保存的凭据仅当前 Windows 用户可解密。")));
         UiLayout.Add(page, UiLayout.Card("转发选项", "",
             UiLayout.Field("本机 SOCKS5 端口", socksPort, settings.Standalone ? "独立分流组件使用此端口。" : "Clash 通过此端口连接中继。"),
