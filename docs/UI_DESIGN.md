@@ -27,7 +27,11 @@ Virtual machine configuration groups identity and tunnel preferences. Private-ke
 
 The overview, sidebar, tray and inline details use the same `ConnectionPresentation`. A closed SSH session overrides any cached healthy lease and displays a red connection failure. UDP failure with TCP available is an explicit amber partial failure, including the startup/probe reason. Disabled UDP is not an error. Startup confirms the helper's protocol greeting before accepting its private SOCKS connection; remote exit 126 is reported as an execution-permission failure, and a startup timeout asks users to check pending VM security authorization.
 
-Rules place actions above the editor and show normalized unique counts, unsaved changes and invalid-input feedback. Log actions copy/export/clear without modifying connection settings.
+The rules table keeps source line identities when filtering or sorting. Edits, confirmed deletion and undo update the same draft as the bulk editor. Explicit save commits the draft and requests a Clash refresh.
+
+The live log follows the newest row, pauses on selection or scrolling back and keeps a 1,000-line window. The archive writer uses local event dates, independently of filters, pause and clearing. Files reside in the active profile's logs directory.
+
+SlimScrollHost clips the native scrollbars while retaining native focus and scrolling. The thumb expands on hover or drag and fades after inactivity. High contrast uses the native bars. Compact windows show a narrower icon rail with tooltips.
 
 Clash integration separates script generation, TUN instructions and verification. Long setup instructions use disclosure rather than permanently occupying the page. UDP DNS prerequisites are documented separately; an HTTP SOCKS check is not advertised as a UDP or TUN test.
 

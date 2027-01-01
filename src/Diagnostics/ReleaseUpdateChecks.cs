@@ -12,7 +12,7 @@ internal static class ReleaseUpdateChecks
     {
         byte[] payload = Encoding.UTF8.GetBytes("Update download integrity test; never executed.");
         string digest = Convert.ToHexString(SHA256.HashData(payload));
-        string Metadata(string version = "0.10.0", string arch = "x64", string? hash = null, bool prerelease = false, string? url = null) => JsonSerializer.Serialize(new
+        string Metadata(string version = "1.10", string arch = "x64", string? hash = null, bool prerelease = false, string? url = null) => JsonSerializer.Serialize(new
         {
             tag_name = "v" + version, draft = false, prerelease, body = "Release notes",
             assets = new[] { new { name = $"Host2VMRelay-{version}-win-{arch}-Setup.exe", size = payload.Length,
@@ -21,10 +21,10 @@ internal static class ReleaseUpdateChecks
         foreach (var (arch, name) in new[] { (Architecture.X86, "x86"), (Architecture.X64, "x64"), (Architecture.Arm64, "arm64") })
         {
             var candidate = ReleaseUpdater.ParseRelease(Metadata(arch: name), arch);
-            check(candidate.AssetName.EndsWith($"win-{name}-Setup.exe") && candidate.Version > new Version(0, 9, 9, 0), "numeric release comparison and installer selection: " + name);
+            check(candidate.AssetName.EndsWith($"win-{name}-Setup.exe") && candidate.Version > new Version(1, 9, 0, 0), "numeric release comparison and installer selection: " + name);
         }
-        check(ReleaseUpdater.ParseRelease(Metadata("0.6.7"), Architecture.X64).Version == new Version(0, 6, 7, 0), "release tag and assembly version compare equally");
-        foreach (string invalid in new[] { Metadata(prerelease: true), Metadata("0.10.0-beta"), Metadata(hash: ""), Metadata(url: "https://example.com/file.exe"), Metadata(arch: "x86") })
+        check(ReleaseUpdater.ParseRelease(Metadata("1.0"), Architecture.X64).Version == new Version(1, 0, 0, 0), "release tag and assembly version compare equally");
+        foreach (string invalid in new[] { Metadata(prerelease: true), Metadata("1.10-beta"), Metadata("1.0.0"), Metadata("1"), Metadata(hash: ""), Metadata(url: "https://example.com/file.exe"), Metadata(arch: "x86") })
         {
             bool rejected = false;
             try { ReleaseUpdater.ParseRelease(invalid, Architecture.X64); } catch (IOException) { rejected = true; }
@@ -52,13 +52,13 @@ internal static class ReleaseUpdateChecks
             foreach (var status in new[] { HttpStatusCode.Forbidden, HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
             foreach (var arch in new[] { Architecture.X86, Architecture.X64, Architecture.Arm64 })
             {
-                string assetName = ReleaseUpdater.AssetName("v0.10.0", arch);
+                string assetName = ReleaseUpdater.AssetName("v1.10", arch);
                 handler.Reply = request =>
                 {
                     check(request.Headers.Authorization is null, "public update requests need no credentials");
                     if (request.RequestUri!.Host == "api.github.com") return new(status);
                     if (request.RequestUri.AbsolutePath.EndsWith("/latest"))
-                        return new(HttpStatusCode.OK) { RequestMessage = new(HttpMethod.Get, ReleaseUpdater.RepositoryUrl + "/releases/tag/v0.10.0") };
+                        return new(HttpStatusCode.OK) { RequestMessage = new(HttpMethod.Get, ReleaseUpdater.RepositoryUrl + "/releases/tag/v1.10") };
                     if (request.RequestUri.AbsolutePath.EndsWith("/SHA256SUMS.txt"))
                         return new(HttpStatusCode.OK) { Content = new StringContent(digest + "  " + assetName + "\n") };
                     check(request.Method == HttpMethod.Head && request.RequestUri.AbsolutePath.EndsWith("/" + assetName), "fallback selects exact architecture asset before download");
@@ -87,7 +87,7 @@ internal static class ReleaseUpdateChecks
                 };
                 check((await updater.CheckAsync(Architecture.X64, default)).Sha256 == digest, "network failure and API timeout use public source");
             }
-            foreach (string location in new[] { "https://example.com/releases/tag/v0.10.0", release.PageUrl + "-beta", release.PageUrl + "?asset=other" })
+            foreach (string location in new[] { "https://example.com/releases/tag/v1.10", release.PageUrl + "-beta", release.PageUrl + "?asset=other" })
             {
                 handler.Reply = request => request.RequestUri!.Host == "api.github.com" ? new(HttpStatusCode.TooManyRequests) :
                     new(HttpStatusCode.OK) { RequestMessage = new(HttpMethod.Get, location) };

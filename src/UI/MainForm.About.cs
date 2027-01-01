@@ -26,7 +26,7 @@ public sealed partial class MainForm
         github.Click += (_, _) => OpenProjectLink(ReleaseUpdater.RepositoryUrl, github);
         releasePage.Click += (_, _) => OpenProjectLink(availableUpdate?.PageUrl ?? ReleaseUpdater.RepositoryUrl + "/releases/latest", releasePage);
         UiLayout.Add(page, UiLayout.Card("Host2VMRelay", "通过 SSH 将选定的网络请求转发到虚拟机。",
-            UiLayout.Help("当前版本：v" + ReleaseUpdater.CurrentVersion.ToString(3)),
+            UiLayout.Help("当前版本：v" + ReleaseUpdater.CurrentVersion.ToString(2)),
             UiLayout.Actions(github, releasePage)));
         checkUpdate = UiLayout.Button("检查更新", 130); checkUpdate.Name = "checkUpdate";
         installUpdate = UiLayout.Primary("下载并升级", 160); installUpdate.Enabled = false; installUpdate.Name = "installUpdate";

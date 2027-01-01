@@ -1,0 +1,147 @@
+namespace Host2VMRelay;
+
+internal sealed record DisplayRow(int Id, string Value, string Kind, string Time = "", Color? Tone = null)
+{
+    public override string ToString() => $"{Time}  {Kind}  {Value}".Trim();
+}
+
+// A native list supplies focus, accessibility, keyboard navigation and multi-selection.
+// Draw only visible rows, including when a large rule set or log is loaded.
+internal sealed class RecordList : ListBox
+{
+    private readonly bool rules;
+    private int hover = -1;
+    public event EventHandler? Scrolled;
+    public RecordList(bool rules)
+    {
+        this.rules = rules;
+        AccessibleName = rules ? "转发目标列表" : "日志记录";
+        Name = rules ? "ruleRows" : "logRows";
+        ForeColor = UiTheme.Ink;
+        BackColor = UiTheme.Surface;
+        BorderStyle = BorderStyle.None;
+        DrawMode = DrawMode.OwnerDrawFixed;
+        IntegralHeight = false;
+        SelectionMode = SelectionMode.MultiExtended;
+        Font = UiLayout.TextFont(10.5F);
+        UpdateHeight();
+    }
+    protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); UpdateHeight(); }
+    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); UpdateHeight(); }
+    private void UpdateHeight() => ItemHeight = Math.Max(Font.Height + 5, UiTheme.Px(this, rules ? 52 : 44));
+    public void ScrollTo(int index)
+    {
+        TopIndex = index;
+        Scrolled?.Invoke(this, EventArgs.Empty);
+    }
+    protected override void WndProc(ref Message m)
+    {
+        if (rules && m.Msg == 0x0201)
+        {
+            var point = new Point((int)m.LParam);
+            int index = IndexFromPoint(point);
+            if (point.X < UiTheme.Px(this, 50) && index >= 0)
+            {
+                Focus();
+                SetSelected(index, !GetSelected(index));
+                return;
+            }
+        }
+        base.WndProc(ref m);
+        if (m.Msg is 0x0115 or 0x020A or 0x0101) Scrolled?.Invoke(this, EventArgs.Empty);
+    }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        int next = IndexFromPoint(e.Location);
+        if (next != hover) { hover = next; Invalidate(); }
+    }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= Items.Count) return;
+        var row = (DisplayRow)Items[e.Index];
+        bool selected = e.State.HasFlag(DrawItemState.Selected);
+        var fill = selected ? UiTheme.Info : e.Index == hover ? UiTheme.Hover : BackColor;
+        using var brush = new SolidBrush(fill);
+        e.Graphics.FillRectangle(brush, e.Bounds);
+        PaintCells(e.Graphics, e.Bounds, row, selected);
+        if (Focused && ShowFocusCues) e.DrawFocusRectangle();
+    }
+
+    private void PaintCells(Graphics g, Rectangle bounds, DisplayRow? row, bool selected)
+    {
+        int Px(int value) => UiTheme.Px(this, value);
+        Color primary = selected && SystemInformation.HighContrast ? SystemColors.HighlightText : UiTheme.Ink;
+        Color muted = selected && SystemInformation.HighContrast ? primary : UiTheme.Muted;
+        int first = Px(rules ? 56 : 112), last = Px(rules ? 158 : 87);
+        const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+        void Cell(string text, int x, int width, Color color)
+        {
+            var rect = new Rectangle(x, bounds.Y, Math.Max(1, width), bounds.Height);
+            TextRenderer.DrawText(g, text, Font, rect, color, flags);
+        }
+        if (rules)
+        {
+            if (row is null) Cell("选择", Px(9), first - Px(9), muted);
+            else
+            {
+                int size = Px(19);
+                var box = new Rectangle(Px(17), bounds.Y + (bounds.Height - size) / 2, size, size);
+                using var outline = new Pen(selected ? UiTheme.Accent : UiTheme.Muted, Math.Max(1, Px(1)));
+                using var path = UiTheme.Round(box, Px(4));
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                if (selected)
+                {
+                    using var accent = new SolidBrush(UiTheme.Accent);
+                    g.FillPath(accent, path);
+                    using var tick = new Pen(UiTheme.AccentText, Math.Max(1, Px(2)));
+                    g.DrawLines(tick, new Point[] { new(box.X + size / 5, box.Y + size / 2),
+                        new(box.X + size * 2 / 5, box.Y + size * 3 / 4), new(box.X + size * 4 / 5, box.Y + size / 4) });
+                }
+                else g.DrawPath(outline, path);
+            }
+            Cell(row?.Value ?? "转发目标", first, bounds.Width - first - last, row is null ? muted : primary);
+            Cell(row?.Kind ?? "匹配类型", bounds.Width - last + Px(10), last - Px(12), row?.Tone ?? muted);
+        }
+        else
+        {
+            Cell(row?.Time ?? "时间", Px(12), first - Px(14), muted);
+            Cell(row?.Kind ?? "级别", first, last, row?.Tone ?? muted);
+            Cell(row?.Value ?? "事件", first + last, bounds.Width - first - last - Px(6), row is null ? muted : primary);
+        }
+        using var line = new Pen(UiTheme.Separator);
+        g.DrawLine(line, 0, bounds.Bottom - 1, bounds.Width, bounds.Bottom - 1);
+    }
+
+    public Label Empty { get; } = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+        ForeColor = UiTheme.Muted, Font = UiLayout.TextFont(11), Margin = Padding.Empty };
+    public Control BuildTable(int height)
+    {
+        var group = new Panel { Height = UiTheme.Units(height), Margin = Padding.Empty, BackColor = UiTheme.Surface };
+        var head = new Panel { Dock = DockStyle.Top, Height = UiTheme.Units(42), BackColor = UiTheme.Field };
+        head.Paint += (_, e) => PaintCells(e.Graphics, new Rectangle(0, 0, ClientSize.Width, head.Height), null, false);
+        var scroll = new SlimScrollHost(this);
+        group.Controls.Add(scroll);
+        group.Controls.Add(Empty);
+        group.Controls.Add(head);
+        Empty.Visible = false;
+        return group;
+    }
+    public DisplayRow[] Selection => SelectedItems.Cast<DisplayRow>().ToArray();
+    public void Replace(DisplayRow[] rows, string empty, bool follow = false)
+    {
+        BeginUpdate();
+        try
+        {
+            Items.Clear();
+            Items.AddRange(rows);
+            Parent!.Parent!.Visible = rows.Length > 0;
+            Empty.Text = empty;
+            Empty.Visible = rows.Length == 0;
+            if (rows.Length > 0) TopIndex = follow ? Math.Max(0, rows.Length - Math.Max(1, ClientSize.Height / ItemHeight)) : 0;
+        }
+        finally { EndUpdate(); }
+    }
+}

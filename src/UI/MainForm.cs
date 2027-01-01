@@ -5,7 +5,7 @@ public sealed partial class MainForm : Form
     private Settings settings;
     private volatile RelaySession? session;
     private readonly BackgroundCleanup connectionCleanup = new();
-    private readonly PendingLogBuffer pendingLogs = new();
+    private readonly LogJournal journal = new();
     private readonly System.Windows.Forms.Timer logTimer = new() { Interval = 200 };
     private bool pauseLogDisplay;
     private readonly Label connectionLoad = UiLayout.Help("连接后显示当前转发数量和过载情况。");
@@ -13,7 +13,7 @@ public sealed partial class MainForm : Form
     private bool polling;
     private string lastPath = "";
     private readonly SettingSwitch enableUdp = new() { Text = "透明转发 UDP", AutoSize = true };
-    private readonly TextBox host = new(), user = new(), secret = new(), keyPath = new(), ruleText = new(), log = new();
+    private readonly TextBox host = new(), user = new(), secret = new(), keyPath = new(), ruleText = new ScrollEditor();
     private readonly NumericUpDown port = new() { Minimum = 1, Maximum = 65535 }, socksPort = new() { Minimum = 1024, Maximum = 65535 };
     private readonly ComboBox auth = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private Control? keyControls;
@@ -36,6 +36,7 @@ public sealed partial class MainForm : Form
     public MainForm(bool startHidden = false)
     {
         suppressInitialShow = startHidden;
+        Disposed += (_, _) => journal.Dispose();
         settings = Settings.Load();
         calendar = new(settings.CalendarYears);
         SuspendLayout(); DoubleBuffered = true;
@@ -87,7 +88,7 @@ public sealed partial class MainForm : Form
             wanted = false; timer.Stop();
             _ = formLifetime.CancelAsync();
             _ = Cleanup(); TryPublishRules();
-            logTimer.Stop(); logTimer.Dispose();
+            logTimer.Stop(); logTimer.Dispose(); journal.Dispose();
             tray.Dispose(); connectionTip.Dispose(); menu.Dispose(); timer.Dispose(); windowIcon?.Dispose(); trayIcon?.Dispose();
         };
         timer.Tick += async (_, _) => await PollNetworkAsync();
@@ -102,23 +103,6 @@ public sealed partial class MainForm : Form
                 shellLayoutReady = true;
                 UiLayout.FitToScreen(this, UiLayout.MinimumWindow); UpdateShellLayout();
             });
-        };
-        logTimer.Tick += (_, _) =>
-        {
-            // Keep selected text stable while copying or inspecting past events.
-            // Producers continue into the bounded queue while display is paused.
-            if (pauseLogDisplay || log.SelectionLength > 0) return;
-            string batch = pendingLogs.Drain();
-            if (batch.Length == 0) return;
-            log.AppendText(batch);
-            if (log.TextLength > 60000)
-            {
-                string text = log.Text;
-                int boundary = text.IndexOf('\n', text.Length - 40000);
-                log.Text = boundary < 0 ? text[^40000..] : text[(boundary + 1)..];
-                log.SelectionStart = log.TextLength;
-                log.ScrollToCaret();
-            }
         };
         ResumeLayout(true); timer.Start(); logTimer.Start();
         if (SettingsLocation.SameFolder(ClashRuleFile.Folder, ClashRuleFile.DefaultFolder))
@@ -169,7 +153,7 @@ public sealed partial class MainForm : Form
     }
     private void Log(string text)
     {
-        pendingLogs.Add(text);
+        journal.Add(text);
     }
     private void Error(Exception ex) { Log(ex.Message); feed.Text = "操作失败：" + ex.Message; }
     private void TryPublishRules() { try { ApplyRouteFiles(); } catch (Exception ex) { Log("同步 Clash 本地规则失败：" + ex.Message); } }

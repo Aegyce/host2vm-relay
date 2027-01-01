@@ -30,7 +30,7 @@ public sealed partial class MainForm
             if (sample == 4)
             {
                 SelectPage(SettingsPage);
-                scrollPage = pages.Pages[SettingsPage].Controls.OfType<PageScrollPanel>().Single();
+                scrollPage = pages.Pages[SettingsPage].Controls.Find("pageScroll", true).OfType<PageScrollPanel>().Single();
                 scrollPage.ResetScroll();
                 scrollOrigin = scrollPage.Controls[0].Location;
                 if (!scrollPage.AutoScroll || !scrollPage.VerticalScroll.Visible)
@@ -156,7 +156,7 @@ public sealed partial class MainForm
             VerifyPageTransition(audit);
             audit.Check(AutoScaleMode == AutoScaleMode.Dpi && Font.Unit == GraphicsUnit.Point, "readable DPI-aware form");
             host.Name = "host"; user.Name = "user"; secret.Name = "secret"; keyPath.Name = "keyPath";
-            ruleText.Name = "rules"; log.Name = "log"; port.Name = "sshPort"; socksPort.Name = "socksPort";
+            ruleText.Name = "rules"; port.Name = "sshPort"; socksPort.Name = "socksPort";
             wanted = true; SetConnectionControls(true);
             audit.Check(!quickConnect.Enabled && quickDisconnect.Enabled && !connect.Enabled && disconnect.Enabled,
                 "both pages expose the same connected actions");
@@ -199,21 +199,30 @@ public sealed partial class MainForm
             ruleText.Text = "https://invalid.example/path";
             audit.Check(ruleSummary.Text.Contains("格式待修正"), "invalid rule input gives inline feedback");
             audit.Check(settings.Rules == savedRules, "editing alone does not overwrite saved rules");
+            VerifyRuleActions(audit);
             ruleText.Text = originalRules;
             SelectPage(LogPage);
-            string previousLog = log.Text, previousHost = settings.Host;
-            log.Text = "00:00:00  diagnostic entry\r\n";
+            string previousHost = settings.Host;
+            Log("diagnostic entry");
+            refreshLog();
             var pauseLog = pages.Pages[LogPage].Controls.Find("pauseLog", true).OfType<Button>().Single();
             pauseLog.PerformClick();
             audit.Check(pauseLogDisplay && pauseLog.Text == "继续显示", "pause log display provides immediate reversible feedback");
             pauseLog.PerformClick();
             audit.Check(!pauseLogDisplay && pauseLog.Text == "暂停显示", "resume log display restores the action label");
             pages.Pages[LogPage].Controls.Find("clearLog", true).OfType<Button>().Single().PerformClick();
-            audit.Check(log.TextLength == 0 && settings.Host == previousHost && settings.Rules == savedRules, "clear log preserves connection and rule settings");
-            log.Text = previousLog;
+            audit.Check(journal.Snapshot().Length == 0 && settings.Host == previousHost && settings.Rules == savedRules, "clear log preserves connection and rule settings");
+            VerifyLogActions(audit);
             SelectPage(OverviewPage);
             int startDpi = DeviceDpi; var fonts = UiAcceptance.FontBaseline(this);
             audit.ApplyDpi(this, audit.TargetDpi); audit.VerifyFontScaling(fonts, startDpi, audit.TargetDpi);
+            if (Environment.GetCommandLineArgs().Contains("--compact"))
+            {
+                MinimumSize = Size.Empty;
+                Size = new Size(1024, 728);
+                MinimumSize = Size;
+                UiAcceptance.Settle(this);
+            }
             audit.Check(windowIcon?.Width == 32 * audit.TargetDpi / 96, "window icon has requested pixel size");
             audit.Check(trayIcon?.Width == 16 * audit.TargetDpi / 96, "tray icon has requested pixel size");
             var previousCaption = state.Text;
@@ -239,10 +248,12 @@ public sealed partial class MainForm
             RefreshOverview();
             for (int i = 0; i < pages.PageCount; i++)
             {
+                if (i == LogPage) SeedPreviewLog();
                 navigationButtons[i].PerformClick(); UiAcceptance.Settle(this); audit.Inspect(this, "page-" + i, pages.Pages[i]);
                 if (i == ConnectionPage)
                 {
-                    var scroll = pages.Pages[ConnectionPage].Controls.OfType<PageScrollPanel>().Single();
+                    var scroll = pages.Pages[ConnectionPage].Controls.Find("pageScroll", true).OfType<PageScrollPanel>().Single();
+                    pages.Pages[ConnectionPage].Controls.OfType<SlimScrollHost>().Single().VerifyScrolling(audit);
                     var buttonLocation = connect.PointToScreen(Point.Empty);
                     scroll.AutoScrollPosition = new Point(0, 250);
                     audit.Check(connect.PointToScreen(Point.Empty) == buttonLocation && !scroll.Contains(connect),
@@ -251,6 +262,21 @@ public sealed partial class MainForm
                     auth.SelectedIndex = 1;
                     scroll.ResetScroll();
                     UiAcceptance.Settle(this); audit.Inspect(this, "page-1-private-key", pages.Pages[ConnectionPage]); auth.SelectedIndex = originalAuth;
+                }
+                if (i == RulesPage)
+                {
+                    pages.Pages[i].Controls.Find("ruleSearch", true).Single().Focus();
+                    ruleText.Text = "code.example.com\r\n*.internal.example\r\n10.20.0.0/16\r\n192.0.2.1";
+                    audit.Inspect(this, "rules-list", pages.Pages[i]);
+                    var batch = pages.Pages[i].Controls.Find("bulkRules", true).OfType<Button>().Single();
+                    batch.PerformClick();
+                    ruleText.Text = string.Join("\r\n", Enumerable.Repeat("# " + new string('a', 260), 80));
+                    UiAcceptance.Settle(this);
+                    var editorHost = (SlimScrollHost)ruleText.Parent!.Parent!;
+                    editorHost.VerifyScrolling(audit);
+                    editorHost.VerifyScrolling(audit, horizontal: true);
+                    ruleText.Text = originalRules;
+                    batch.PerformClick();
                 }
                 if (i == ClashPage)
                 {
@@ -267,7 +293,7 @@ public sealed partial class MainForm
                     dnsToggle.PerformClick(); audit.Check(!dnsGuide.Visible, "optional DNS guide closes");
                     pages.Pages[i].Controls.Find("openScriptWorkspace", true).OfType<Button>().Single().PerformClick();
                     UiAcceptance.Settle(this);
-                    var workspace = pages.Pages[i].Controls.OfType<PageScrollPanel>().Single().Controls.OfType<ScriptDialog>().Single();
+                    var workspace = pages.Pages[i].Controls.Find("pageScroll", true).OfType<PageScrollPanel>().Single().Controls.OfType<ScriptDialog>().Single();
                     // Synthetic parent DPI changes do not change the monitor
                     // DPI used by a subsequently created child form.
                     audit.ApplyDpi(workspace, audit.TargetDpi);
@@ -301,7 +327,7 @@ public sealed partial class MainForm
             audit.InspectTrayMenu(this, dark: false);
             var originalBounds = Bounds;
             Size = new Size(1, 1); UiAcceptance.Settle(this);
-            audit.Check(Width >= MinimumSize.Width && Height >= MinimumSize.Height && navigation?.Parent == sidebar && sidebar!.Visible,
+            audit.Check(Width >= MinimumSize.Width && Height >= MinimumSize.Height && sidebar!.Contains(navigation!) && sidebar.Visible,
                 "minimum window size preserves the fixed sidebar");
             SelectPage(AboutPageIndex); audit.Inspect(this, "minimum-window");
             Bounds = originalBounds; UiAcceptance.Settle(this);

@@ -5,7 +5,7 @@
   #define OutputRoot "..\artifacts\release"
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.6.14"
+  #define AppVersion "1.0"
 #endif
 #ifndef AppArch
   #define AppArch "x64"

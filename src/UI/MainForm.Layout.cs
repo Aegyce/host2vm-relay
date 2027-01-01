@@ -9,7 +9,7 @@ public sealed partial class MainForm
         var page = new Panel { Text = title, AccessibleName = title, AccessibleRole = AccessibleRole.Pane,
             BackColor = UiTheme.Canvas, Padding = UiTheme.Spacing(0, 0, 6, 2) };
         var stack = UiLayout.Stack(); stack.BackColor = UiTheme.Canvas;
-        page.Controls.Add(new PageScrollPanel(stack));
+        page.Controls.Add(new SlimScrollHost(new PageScrollPanel(stack) { Name = "pageScroll" }));
         if (footer is not null) page.Controls.Add(footer);
         pages.AddPage(page);
         return stack;
@@ -22,7 +22,7 @@ public sealed partial class MainForm
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        var hint = UiLayout.Help("连接时保存配置。首次连接请核对服务器指纹。");
+        var hint = UiLayout.Help("首次连接请核对服务器指纹。");
         hint.Dock = DockStyle.None;
         hint.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         hint.Margin = UiTheme.Spacing(0, 0, 12, 0);
@@ -81,59 +81,6 @@ public sealed partial class MainForm
         UiLayout.Add(page, UiLayout.Card("麒麟执行授权", VmExecutionGuide.Allow,
             UiLayout.Help(VmExecutionGuide.Disable), UiLayout.Help(VmExecutionGuide.DisableCommand),
             UiLayout.Actions(copyExecutionCommand), executionFeedback));
-    }
-    private void BuildRules()
-    {
-        var page = PageContent("转发规则");
-        var summary = UiLayout.Help("尚未添加规则"); summary.Name = "ruleSummary";
-        var saveRules = UiLayout.Primary("保存规则", 130); var copyRules = UiLayout.Button("复制规则", 120);
-        void UpdateSummary()
-        {
-            bool dirty = ruleText.Text.Replace("\r", "") != settings.Rules.Replace("\r", "");
-            try
-            {
-                int count = Rules.Compile(ruleText.Text).Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(line => !line.TrimStart().StartsWith('#'));
-                summary.Text = $"{count} 条规则 · " + (dirty ? "有未保存的更改" : "已保存"); summary.ForeColor = dirty ? UiTheme.Accent : UiTheme.Muted;
-            }
-            catch (FormatException) { summary.Text = "规则格式待修正 · 保存时将显示具体原因"; summary.ForeColor = UiTheme.Warning; }
-            rulesSummary.Text = summary.Text;
-            copyRules.Enabled = ruleText.TextLength > 0;
-        }
-        UpdateSummary();
-        ruleText.TextChanged += (_, _) => UpdateSummary();
-        saveRules.Click += (_, _) =>
-        {
-            try
-            {
-                _ = Rules.Compile(ruleText.Text);
-                settings = settings.SaveUpdated(candidate => candidate.Rules = ruleText.Text.Replace("\r", ""));
-                UpdateSummary();
-                try
-                {
-                    ApplyRouteFiles();
-                    summary.Text = "保存成功，已提交 Clash 规则同步；结果见运行日志。";
-                    Log("规则已保存；规则刷新结果将在日志中显示。");
-                }
-                catch (Exception ex)
-                {
-                    Error(new IOException("规则已保存，但同步到 Clash 失败；连接期间将自动重试。", ex));
-                }
-            }
-            catch (Exception ex) { Error(ex); }
-        };
-        copyRules.Click += (_, _) => { try { Clipboard.SetText(ruleText.Text); summary.Text = "规则已复制"; copyRules.ShowFeedback("✓ 已复制"); } catch (Exception ex) { Error(ex); } };
-        UiLayout.Add(page, UiLayout.Card("规则列表", "每行一个目标。命中的 TCP / UDP 优先经过虚拟机，不可用时回退原有分流。",
-            UiLayout.Actions(saveRules, copyRules), new EntryFrame(PrepareRulesEditor(), true, 260), summary));
-        UiLayout.Add(page, BuildClashRuleStatus());
-        UiLayout.Add(page, UiLayout.Card("支持的格式", "",
-            UiLayout.Help("精确域名  code.example.com\n域名及子域名  *.example.com\n单个 IP  10.20.30.40\n网段  10.20.30.0/24"),
-            UiLayout.Help("# 开头为注释。不填写协议、端口或网页路径。规则变更无需重新粘贴脚本，但服务模式可能需要在 Clash 中重新应用配置；已有连接和 DNS 缓存可能需要刷新。")));
-        TextBox PrepareRulesEditor()
-        {
-            ruleText.Multiline = true; ruleText.AcceptsReturn = true; ruleText.ScrollBars = ScrollBars.Both;
-            ruleText.WordWrap = false; ruleText.Font = UiLayout.CodeFont(); ruleText.MinimumSize = UiTheme.Size(0, 100);
-            ruleText.AccessibleName = "转发规则编辑器"; return ruleText;
-        }
     }
     private void BuildClash()
     {

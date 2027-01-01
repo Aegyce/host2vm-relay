@@ -11,7 +11,6 @@ internal sealed class PageScrollPanel : Panel
     {
         Dock = DockStyle.Fill;
         BackColor = UiTheme.Canvas;
-        UiTheme.ThemeScrollbars(this);
         AutoScroll = true;
         content.Dock = DockStyle.Top;
         Controls.Add(content);

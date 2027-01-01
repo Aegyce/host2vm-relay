@@ -42,7 +42,7 @@ internal sealed class UpdateCache(string root)
             {
                 string name = Path.GetFileName(file);
                 if (!IsReparsePoint(file) && (name == "download.part" ||
-                    System.Text.RegularExpressions.Regex.IsMatch(name, @"^Host2VMRelay-[0-9]+\.[0-9]+\.[0-9]+-win-(x64|x86|arm64)-Setup\.exe$")))
+                    System.Text.RegularExpressions.Regex.IsMatch(name, @"^Host2VMRelay-[0-9]+\.[0-9]+-win-(x64|x86|arm64)-Setup\.exe$")))
                     File.Delete(file);
             }
             // Keep the marker if a locked installer prevented cleanup, so the

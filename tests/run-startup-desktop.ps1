@@ -5,6 +5,7 @@ param(
     [ValidateSet('Startup','Layout')][string]$Mode = 'Startup',
     [ValidateSet(100,125,150,175,200)][int]$ScalePercent = 200,
     [ValidateSet('System','Light','Dark')][string]$Theme = 'System',
+    [switch]$Compact,
     [switch]$SimulateDpi
 )
 $ErrorActionPreference = 'Stop'
@@ -42,9 +43,9 @@ public static class IsolatedStartupDesktop {
             if(!CreateProcess(null,new StringBuilder(command),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,cwd,ref startup,out child))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             try {
-                if(WaitForSingleObject(child.process,55000)!=0) {
+                if(WaitForSingleObject(child.process,110000)!=0) {
                     TerminateProcess(child.process,124); WaitForSingleObject(child.process,3000);
-                    throw new TimeoutException("Isolated UI diagnostic exceeded 55 seconds.");
+                    throw new TimeoutException("Isolated UI diagnostic exceeded 110 seconds.");
                 }
                 uint code; GetExitCodeProcess(child.process,out code); return (int)code;
             } finally {CloseHandle(child.thread);CloseHandle(child.process);}
@@ -60,6 +61,7 @@ $checkArgument = if ($Mode -eq 'Startup') { '--startup-check' } else {
     $nativeArgument = if ($SimulateDpi) { '' } else { ' --native-dpi' }
     "--smoke$nativeArgument --ui-scale=$ScalePercent"
 }
+if ($Compact) { $checkArgument += ' --compact' }
 if ($Theme -ne 'System') { $checkArgument += " --" + $Theme.ToLowerInvariant() }
 $command = '"' + $runtimePath + '" exec "' + $assemblyPath + '" ' + $checkArgument + ' "' + $outputPath + '"'
 $code = [IsolatedStartupDesktop]::Run($command, $PWD.Path)

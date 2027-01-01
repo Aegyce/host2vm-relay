@@ -9,7 +9,8 @@ public sealed partial class MainForm
     private Label? pageTitle;
     private bool changingShell;
     private bool shellLayoutReady;
-    private const int SidebarWidth = 250;
+    private int SidebarWidth => CompactNavigation ? 86 : 250;
+    private bool CompactNavigation => ClientSize.Width < UiTheme.Px(this, 1030) && !SystemInformation.HighContrast;
     private const int OverviewPage = 0, ConnectionPage = 1, RulesPage = 2, ClashPage = 3,
         LogPage = 4, SettingsPage = 5, AboutPageIndex = 6;
     private static readonly string[] PageTitles = { "概览", "虚拟机配置", "转发规则", "Clash 接入", "运行日志", "设置", "关于" };
@@ -18,7 +19,7 @@ public sealed partial class MainForm
     private void BuildShell()
     {
         shellBody = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.Units(SidebarWidth)));
+        shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, UiTheme.Units(250)));
         shellBody.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shellBody.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         sidebar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty,
@@ -29,13 +30,14 @@ public sealed partial class MainForm
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, Margin = Padding.Empty, BackColor = UiTheme.Sidebar };
-        sidebar.Controls.Add(navigation, 0, 0);
+        sidebar.Controls.Add(new SlimScrollHost(navigation), 0, 0);
         state.Margin = UiTheme.Spacing(30, 12, 10, 20);
         sidebar.Controls.Add(state, 0, 1);
         for (int i = 0; i < PageTitles.Length; i++)
         {
             var button = new NavigationButton { PageIndex = i, Text = PageTitles[i], Glyph = PageGlyphs[i],
                 AccessibleName = PageTitles[i], Name = "navigation-" + i };
+            connectionTip.SetToolTip(button, button.Text);
             button.Click += (_, _) => SelectPage(button.PageIndex);
             navigationButtons.Add(button);
             if (i == AboutPageIndex)
@@ -64,6 +66,8 @@ public sealed partial class MainForm
         Controls.Add(shellBody);
         pages.SelectedIndexChanged += (_, _) => RefreshNavigation();
         SizeChanged += (_, _) => UpdateShellLayout();
+        navigation.ClientSizeChanged += (_, _) => FitNavigation();
+        navigation.Parent!.ClientSizeChanged += (_, _) => FitNavigation();
         HandleCreated += (_, _) => UiTheme.ApplyCaption(this);
     }
     private void UpdateFeedbackVisibility() =>
@@ -84,6 +88,16 @@ public sealed partial class MainForm
         foreach (var button in navigationButtons) button.Selected = button.PageIndex == index;
         if (navigationButtons[index].Parent == navigation) navigation!.ScrollControlIntoView(navigationButtons[index]);
     }
+    private void FitNavigation()
+    {
+        if (navigation is null || !shellLayoutReady) return;
+        int gap = UiTheme.Px(this, 5);
+        int width = Math.Max(1, navigation.ClientSize.Width);
+        int available = Math.Min(navigation.ClientSize.Height, navigation.Parent!.ClientSize.Height);
+        int height = Math.Clamp(available / AboutPageIndex - gap,
+            UiTheme.Px(this, 39), UiTheme.Px(this, 50));
+        foreach (NavigationButton item in navigation.Controls) item.Size = new Size(width, height);
+    }
     private void UpdateShellLayout()
     {
         if (!shellLayoutReady || changingShell || shellBody is null || contentArea is null) return;
@@ -91,11 +105,16 @@ public sealed partial class MainForm
         try
         {
             shellBody.ColumnStyles[0].Width = UiTheme.Px(this, SidebarWidth);
+            bool compact = CompactNavigation;
+            state.Visible = !compact;
             foreach (var button in navigationButtons)
             {
-                button.MinimumSize = new Size(UiTheme.Px(this, SidebarWidth - 12), UiTheme.Px(this, 50));
+                button.Compact = compact;
+                if (button == aboutButton)
+                    button.Size = new Size(UiTheme.Px(this, SidebarWidth - 27), UiTheme.Px(this, 50));
                 button.Margin = new Padding(0, 0, 0, UiTheme.Px(this, 5));
             }
+            FitNavigation();
             contentArea.Padding = new Padding(UiTheme.Px(this, 20), UiTheme.Px(this, 18), UiTheme.Px(this, 22), UiTheme.Px(this, 14));
         }
         finally { changingShell = false; }

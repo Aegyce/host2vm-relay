@@ -85,6 +85,8 @@ def main():
     event_name = os.environ["GITHUB_EVENT_NAME"]
     head = git("rev-parse", "HEAD").strip()
     version = ET.parse("src/Host2VMRelay.csproj").findtext("./PropertyGroup/Version")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+", version):
+        raise ValueError("Host2VMRelay releases require a two-part X.Y version")
     full = event_name == "workflow_dispatch"
     paths = []
     version_changed = False

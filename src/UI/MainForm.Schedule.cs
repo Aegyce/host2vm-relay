@@ -13,8 +13,8 @@ public sealed partial class MainForm
     private Control BuildScheduleSettings()
     {
         var enabled = new SettingSwitch { Name = "scheduleEnabled", Text = "启用定时连接", AutoSize = true, Checked = settings.Schedule.Enabled };
-        var workdays = new SettingSwitch { Name = "scheduleWorkdays", Text = "工作日（含法定调休上班日）", AutoSize = true, Checked = settings.Schedule.Workdays };
-        var restDays = new SettingSwitch { Name = "scheduleRestDays", Text = "休息日（排除调休上班日）", AutoSize = true, Checked = settings.Schedule.RestDays };
+        var workdays = new SettingSwitch { Name = "scheduleWorkdays", Text = "工作日（含调休上班）", AutoSize = true, Checked = settings.Schedule.Workdays };
+        var restDays = new SettingSwitch { Name = "scheduleRestDays", Text = "休息日（含法定假日）", AutoSize = true, Checked = settings.Schedule.RestDays };
         DateTimePicker Picker(string name, TimeOnly time) => new() { Name = name, Format = DateTimePickerFormat.Custom,
             CustomFormat = "HH:mm", ShowUpDown = true, Value = DateTime.Today.Add(time.ToTimeSpan()) };
         var start = Picker("scheduleStart", settings.Schedule.Start);

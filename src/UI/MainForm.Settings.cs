@@ -37,8 +37,8 @@ public sealed partial class MainForm
             UiLayout.Field("当前配置目录", current), UiLayout.Actions(open, choose, reset), notice));
         var startup = new StartupRegistration();
         string executable = Environment.ProcessPath ?? throw new IOException("无法确定当前程序路径。");
-        var autoStart = new SettingSwitch { Name = "startWithWindows", Text = "开机自启动（登录 Windows 后运行）", AutoSize = true };
-        var silentStart = new SettingSwitch { Name = "silentStart", Text = "静默启动（仅显示托盘图标）", AutoSize = true, Checked = settings.SilentStart };
+        var autoStart = new SettingSwitch { Name = "startWithWindows", Text = "登录 Windows 时启动", AutoSize = true };
+        var silentStart = new SettingSwitch { Name = "silentStart", Text = "仅启动到托盘", AutoSize = true, Checked = settings.SilentStart };
         var startupStatus = UiLayout.Help("关闭窗口后，中继继续在托盘运行。双击托盘图标可打开主窗口。");
         bool changingStartup = false;
         try { autoStart.Checked = startup.IsEnabled(executable); }
@@ -103,12 +103,12 @@ public sealed partial class MainForm
             UiLayout.Pair(UiLayout.Field("界面缩放（%）", scale), UiLayout.Field("字体大小（pt）", font)),
             preview, UiLayout.Actions(saveAppearance, resetAppearance), appearanceStatus));
 
-        var notifications = new SettingSwitch { Text = "连接状态变化时显示托盘通知", AutoSize = true, Checked = settings.ShowConnectionNotifications };
-        var requestLogs = new SettingSwitch { Text = "记录转发请求（包含目标地址）", AutoSize = true, Checked = settings.LogForwardingRequests };
+        var notifications = new SettingSwitch { Text = "连接状态变化通知", AutoSize = true, Checked = settings.ShowConnectionNotifications };
+        var requestLogs = new SettingSwitch { Text = "记录转发请求和目标地址", AutoSize = true, Checked = settings.LogForwardingRequests };
         var reconnectDelay = new NumericUpDown { Minimum = 5, Maximum = 120, Value = settings.ReconnectDelaySeconds };
         var connectionLimit = new NumericUpDown { Name = "concurrentConnectionLimit", Minimum = Settings.MinConcurrentConnections,
             Maximum = Settings.MaxConcurrentConnections, Increment = 64, Value = settings.ConcurrentConnectionLimit };
-        var behaviorStatus = UiLayout.Help("通知和请求日志保存后立即生效。关闭请求日志仍保留连接状态及 SSH 错误；重连间隔从下一次连接尝试结束后使用。");
+        var behaviorStatus = UiLayout.Help("转发请求日志包含目标地址，会写入每日归档。关闭后仍记录连接状态和 SSH 错误。重连间隔在下次尝试后生效。");
         var saveBehavior = UiLayout.Primary("保存运行设置", 160);
         saveBehavior.Click += (_, _) =>
         {

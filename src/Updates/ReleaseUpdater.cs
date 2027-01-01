@@ -71,7 +71,7 @@ internal sealed class ReleaseUpdater(HttpClient http)
     internal static string AssetName(string tag, Architecture architecture)
     {
         string rid = architecture switch { Architecture.X64 => "x64", Architecture.X86 => "x86", Architecture.Arm64 => "arm64", _ => throw new NotSupportedException("当前系统架构暂不支持自动升级。") };
-        if (!Regex.IsMatch(tag, @"^v[0-9]+\.[0-9]+\.[0-9]+$", RegexOptions.CultureInvariant) || !Version.TryParse(tag[1..], out _))
+        if (!Regex.IsMatch(tag, @"^v[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant) || !Version.TryParse(tag[1..], out _))
             throw new IOException("发布信息不是受支持的正式版本，请打开 GitHub 查看。");
         return $"Host2VMRelay-{tag[1..]}-win-{rid}-Setup.exe";
     }
@@ -80,7 +80,7 @@ internal sealed class ReleaseUpdater(HttpClient http)
     {
         string name = AssetName(tag, architecture);
         var parsed = Version.Parse(tag[1..]);
-        var version = new Version(parsed.Major, parsed.Minor, parsed.Build, 0);
+        var version = new Version(parsed.Major, parsed.Minor, 0, 0);
         string expectedUrl = RepositoryUrl + "/releases/download/" + tag + "/" + name;
         if (url != expectedUrl)
             throw new IOException("安装包下载地址与项目仓库不符，已拒绝下载。");
@@ -143,7 +143,7 @@ internal sealed class ReleaseUpdater(HttpClient http)
     internal static HttpRequestMessage Request(string url)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.UserAgent.ParseAdd("Host2VMRelay/" + CurrentVersion.ToString(3));
+        request.Headers.UserAgent.ParseAdd("Host2VMRelay/" + CurrentVersion.ToString(2));
         return request;
     }
 }

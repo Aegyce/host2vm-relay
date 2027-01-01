@@ -29,6 +29,18 @@ internal static class SelfTest
             {
                 Settings.Folder = Path.Combine(root, "settings");
                 ClashRuleFile.Folder = Path.Combine(root, "rules");
+                var midnight = new DateTime(2027, 1, 2);
+                using (var journal = new LogJournal())
+                {
+                    journal.Add("before", midnight.AddSeconds(-1));
+                    for (int i = 0; i <= LogJournal.Limit; i++) journal.Add("event " + i, midnight);
+                    var ring = journal.Snapshot();
+                    Check(ring.Length == 1000 && ring[0].EndsWith("event 1") && ring[^1].EndsWith("event 1000"), "live log retains the newest 1000 lines in order");
+                    journal.Clear();
+                    journal.FlushAsync().GetAwaiter().GetResult();
+                    Check(File.ReadAllLines(LogJournal.FileFor(midnight.AddSeconds(-1))).Length == 1 &&
+                        File.ReadAllLines(LogJournal.FileFor(midnight)).Length == 1001, "midnight separates archives and clearing the live log preserves both dates");
+                }
                 Check(Settings.Load().User == "", "diagnostic profile does not migrate personal settings");
                 new Settings { ProtectedSecret = encrypted }.Save();
                 Check(Settings.Load().ProtectedSecret == encrypted && !File.ReadAllText(Path.Combine(Settings.Folder, "settings.json")).Contains("test-password"), "settings persist ciphertext only");

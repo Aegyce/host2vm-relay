@@ -120,7 +120,12 @@ internal static class UiLayout
         action.Margin = Padding.Empty;
         action.Dock = DockStyle.None;
         action.Anchor = AnchorStyles.Right;
-        if (input) action.MinimumSize = new Size(UiTheme.Units(325), action.MinimumSize.Height);
+        if (input)
+        {
+            row.ColumnStyles[1].Width = 54;
+            row.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 46);
+            action.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        }
         row.Controls.Add(action, 2, 0);
         return row;
     }
@@ -143,6 +148,32 @@ internal static class UiLayout
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize)); left.Dock = right.Dock = DockStyle.Top;
         left.Margin = UiTheme.Spacing(0, 0, 8, 0); right.Margin = UiTheme.Spacing(8, 0, 0, 0);
         table.Controls.Add(left, 0, 0); table.Controls.Add(right, 1, 0); return table;
+    }
+    public static TableLayoutPanel Tools(Control flexible, params Control[] actions)
+    {
+        var bar = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = actions.Length + 1, RowCount = 1, Margin = UiTheme.Spacing(0, 0, 0, 14) };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        flexible.Dock = DockStyle.None;
+        flexible.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        flexible.Margin = UiTheme.Spacing(0, 0, 10, 0);
+        bar.Controls.Add(flexible, 0, 0);
+        foreach (var action in actions)
+        {
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            action.Anchor = AnchorStyles.Right;
+            action.Margin = UiTheme.Spacing(8, 0, 0, 0);
+            bar.Controls.Add(action, bar.Controls.Count, 0);
+        }
+        return bar;
+    }
+    public static EntryFrame Filter(ComboBox filter, params string[] choices)
+    {
+        filter.DropDownStyle = ComboBoxStyle.DropDownList;
+        filter.Items.AddRange(choices);
+        filter.SelectedIndex = 0;
+        return new EntryFrame(filter) { MinimumSize = UiTheme.Size(138, 44) };
     }
     public static FlowLayoutPanel Actions(params Control[] controls)
     {

@@ -6,7 +6,7 @@ namespace Host2VMRelay;
 internal sealed class ScriptDialog : Form
 {
     private readonly Func<string?, string> generate;
-    private readonly TextBox source = new() { Name = "originalScript", AccessibleName = "原始脚本" }, output = new() { Name = "generatedScript", AccessibleName = "完整脚本预览" };
+    private readonly TextBox source = new ScrollEditor { Name = "originalScript", AccessibleName = "原始脚本" }, output = new ScrollEditor { Name = "generatedScript", AccessibleName = "完整脚本预览" };
     private readonly ActionButton paste = UiLayout.Button("粘贴当前脚本", 150), import = UiLayout.Button("导入脚本…", 130), copy = UiLayout.Button("复制", 70), save = UiLayout.Button("另存为", 90);
     private readonly ActionButton compose = UiLayout.Primary("生成并复制", 160);
     private readonly Label status = UiLayout.Help("可直接生成，也可粘贴或导入已有脚本后生成。");
@@ -81,7 +81,8 @@ internal sealed class ScriptDialog : Form
         root.Controls.Add(actions, 0, 3);
         status.Margin = UiTheme.Spacing(0, 8, 0, 0); root.Controls.Add(status, 0, 4);
         root.Controls.Add(UiLayout.Help("使脚本生效：" + ClashActivationGuide.Steps), 0, 5);
-        workspaceScroll.Controls.Add(root); Controls.Add(workspaceScroll);
+        workspaceScroll.BackColor = UiTheme.Canvas;
+        workspaceScroll.Controls.Add(root); Controls.Add(new SlimScrollHost(workspaceScroll));
         // Empty input generates a fresh script; existing input is inspected and
         // merged automatically, without a separate mode that can discard it.
         source.Text = WindowsLines(existingScript);

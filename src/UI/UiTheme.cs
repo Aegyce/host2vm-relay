@@ -40,16 +40,11 @@ internal static class UiTheme
     public static Color AccentText => Tone(0xffffff, 0x000000, SystemColors.HighlightText);
     public static Color Hover => Tone(0xebebeb, 0x323232, SystemColors.Control);
     public static Color Selection => Tone(0xe7e7e7, 0x393939, SystemColors.Highlight);
+    public static Color Info => Tone(0xe4f1fc, 0x263e50, SystemColors.Highlight);
+    public static Color Separator => Tone(0xeeeeee, 0x393939, SystemColors.WindowText);
     public static Color Success => Tone(0x107c41, 0x6ccb86, SystemColors.WindowText);
     public static Color Warning => Tone(0x915300, 0xffc36b, SystemColors.WindowText);
     public static Color Failure => Tone(0xb42318, 0xff9999, SystemColors.WindowText);
-
-    public static void ThemeScrollbars(Control control)
-    {
-        if (Dark) control.HandleCreated += (_, _) => SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
-    }
-    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern int SetWindowTheme(IntPtr handle, string appName, string? subId);
 
     public static void ApplyCaption(Form form)
     {
@@ -112,11 +107,11 @@ internal sealed class EntryFrame : TableLayoutPanel
         if (editor is TextBox text)
         {
             text.BorderStyle = BorderStyle.None;
-            if (multiline) UiTheme.ThemeScrollbars(text);
         }
         if (editor is NumericUpDown number) number.BorderStyle = BorderStyle.None;
         if (editor is ComboBox combo) combo.FlatStyle = FlatStyle.Flat;
-        editor.Dock = multiline ? DockStyle.Fill : DockStyle.Top; Controls.Add(editor, 0, 0);
+        if (multiline) Controls.Add(new SlimScrollHost(editor), 0, 0);
+        else { editor.Dock = DockStyle.Top; Controls.Add(editor, 0, 0); }
         editor.Enter += (_, _) => Invalidate(); editor.Leave += (_, _) => Invalidate(); editor.EnabledChanged += (_, _) => Invalidate();
         AccessibleRole = AccessibleRole.Grouping;
     }
@@ -217,16 +212,19 @@ internal sealed class NavigationButton : ActionButton
             Invalidate();
         }
     }
+    public bool Compact { get; set; }
     public required string Glyph { get; init; }
     public NavigationButton()
     {
+        AutoSize = false;
+        MinimumSize = Size.Empty;
         Font = UiLayout.TextFont(12);
         Padding = UiTheme.Spacing(0, 6, 0, 6);
     }
     public override Size GetPreferredSize(Size proposedSize)
     {
         var text = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine);
-        return new Size(Math.Max(MinimumSize.Width, text.Width + UiTheme.Px(this, 72)),
+        return new Size(Compact ? UiTheme.Px(this, 34) : text.Width + UiTheme.Px(this, 72),
             Math.Max(MinimumSize.Height, text.Height + Padding.Vertical));
     }
     protected override Color FillColor => Selected ? UiTheme.Selection : Hot ? UiTheme.Hover : UiTheme.Sidebar;
@@ -237,8 +235,9 @@ internal sealed class NavigationButton : ActionButton
         int left = UiTheme.Px(this, 60);
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
         using var icon = new Font("Segoe MDL2 Assets", Font.SizeInPoints * 1.08F);
-        TextRenderer.DrawText(graphics, Glyph, icon, new Rectangle(UiTheme.Px(this, 19), 0, left, Height), TextColor, flags);
-        TextRenderer.DrawText(graphics, Text, Font, new Rectangle(left, 0, Width - left, Height), TextColor, flags);
+        if (Compact) TextRenderer.DrawText(graphics, Glyph, icon, ClientRectangle, TextColor, flags | TextFormatFlags.HorizontalCenter);
+        else TextRenderer.DrawText(graphics, Glyph, icon, new Rectangle(UiTheme.Px(this, 19), 0, left, Height), TextColor, flags);
+        if (!Compact) TextRenderer.DrawText(graphics, Text, Font, new Rectangle(left, 0, Width - left, Height), TextColor, flags);
         if (!Selected) return;
         int h = UiTheme.Px(this, 22), w = Math.Max(2, UiTheme.Px(this, 4));
         using var indicator = UiTheme.Round(new RectangleF(1, (Height - h) / 2F, w, h), w / 2F);
