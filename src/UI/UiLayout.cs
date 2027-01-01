@@ -196,6 +196,10 @@ internal static class UiLayout
             int height = Math.Max(UiTheme.Px(page, 168), viewport.ClientSize.Height - other - table.Margin.Vertical);
             if (table.Height != height) table.Height = height;
         }
+        // A wrapped footer gets its final height after the page's Layout
+        // event. Keep the list inside the viewport on that first pass too.
+        foreach (Control child in page.Controls)
+            if (child != table) child.SizeChanged += (_, _) => Fit();
         page.Layout += (_, _) => Fit();
         viewport.ClientSizeChanged += (_, _) => Fit();
         page.VisibleChanged += (_, _) => Fit();
