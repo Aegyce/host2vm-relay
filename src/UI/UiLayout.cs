@@ -63,9 +63,9 @@ internal static class UiLayout
         Text = text, Font = TextFont(10.5F), AutoSize = true, Dock = DockStyle.Top, ForeColor = UiTheme.Muted,
         Margin = UiTheme.Spacing(0, 3, 0, 10)
     };
-    public static Label Heading(string text, float points = 14)
+    public static PageHeading Heading(string text, float points = 14)
     {
-        var label = Help(text); label.ForeColor = UiTheme.Ink;
+        var label = new PageHeading { Text = text, AutoSize = true, Dock = DockStyle.Top, ForeColor = UiTheme.Ink };
         label.Font = new Font("Microsoft YaHei UI", points / 12F * BaseFontPoints, FontStyle.Bold, GraphicsUnit.Point);
         label.Margin = UiTheme.Spacing(0, 0, 0, 10); return label;
     }

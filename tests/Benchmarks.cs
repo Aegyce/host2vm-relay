@@ -53,19 +53,34 @@ public sealed partial class MainForm
 
     static double Median(IEnumerable<double> values) => values.Order().ElementAt(values.Count() / 2);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint MsgWaitForMultipleObjectsEx(uint count, nint handles, uint timeout, uint mask, uint flags);
+
     void MeasureNavigation(string output, double buildMs, double shownMs)
     {
         timer.Stop();
         UiAcceptance.Settle(this);
-        var cover = pages.Controls.OfType<PageFade>().Single();
         var timings = new List<object>();
         var watch = new Stopwatch();
         var paints = new List<double>();
-        cover.Paint += (_, _) => paints.Add(watch.Elapsed.TotalMilliseconds);
+        var samples = new List<float>();
+        var observed = new HashSet<PageHeading>();
+        pages.PrepareMotion += (_, headings) =>
+        {
+            foreach (var heading in headings.Where(observed.Add))
+                heading.Painted += () =>
+                {
+                    if (!heading.Visible) return;
+                    float position = navigationButtons[pages.SelectedIndex].Entrance;
+                    if (samples.Count != 0 && samples[^1] == position) return;
+                    paints.Add(watch.Elapsed.TotalMilliseconds);
+                    samples.Add(position);
+                };
+        };
         for (int round = 0; round < 3; round++)
         foreach (int index in new[] { ConnectionPage, RulesPage, ClashPage, LogPage, SettingsPage, AboutPageIndex, OverviewPage })
         {
-            paints.Clear();
+            paints.Clear(); samples.Clear();
             watch.Restart();
             navigationButtons[index].PerformClick();
             double clickMs = watch.Elapsed.TotalMilliseconds;
@@ -73,14 +88,15 @@ public sealed partial class MainForm
             {
                 Application.DoEvents();
                 if (!pages.IsTransitioning) break;
-                Thread.Sleep(1);
+                // Wake on WM_PAINT / WM_TIMER as a normal message loop would.
+                MsgWaitForMultipleObjectsEx(0, 0, 100, 0x04ff /* QS_ALLINPUT */, 4 /* MWMO_INPUTAVAILABLE */);
             } while (watch.ElapsedMilliseconds < 1000);
             if (pages.SelectedIndex != index || pages.IsTransitioning || pages.Pages.Count(p => p.Visible) != 1)
                 throw new Exception("Navigation did not settle");
-            timings.Add(new { round, index, clickMs, totalMs = watch.Elapsed.TotalMilliseconds, frames = cover.PaintCount,
-                paints = paints.ToArray(), skipped = cover.SkippedSlowCapture });
+            timings.Add(new { round, index, clickMs, totalMs = watch.Elapsed.TotalMilliseconds, frames = paints.Count,
+                paints = paints.ToArray(), positions = samples.ToArray() });
         }
-        File.WriteAllText(output, JsonSerializer.Serialize(new { Status = "PASS", pages.Size, PageFade.AnimationAllowed, buildMs, shownMs, timings }));
+        File.WriteAllText(output, JsonSerializer.Serialize(new { Status = "PASS", pages.Size, PageMotion.AnimationAllowed, buildMs, shownMs, timings }));
     }
 
     void MeasureDesktop(Dictionary<string, double> results, Dictionary<string, double> allocations)

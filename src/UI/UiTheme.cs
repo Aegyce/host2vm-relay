@@ -88,7 +88,7 @@ internal class CardPanel : TableLayoutPanel
         int level = active ? 150 : hovered ? 82 : 0;
         if (level == target || IsDisposed || Disposing) return;
         target = level;
-        if (!Visible || !IsHandleCreated || !PageFade.AnimationAllowed)
+        if (!Visible || !IsHandleCreated || !PageMotion.AnimationAllowed)
         {
             pulse?.Stop();
             brightness = target;
@@ -312,6 +312,12 @@ internal class ActionButton : Button
 internal sealed class NavigationButton : ActionButton
 {
     private bool selected;
+    private float entrance;
+    internal float Entrance
+    {
+        get => entrance;
+        set { entrance = value; Invalidate(); }
+    }
     public int PageIndex { get; init; }
     public bool Selected
     {
@@ -351,8 +357,10 @@ internal sealed class NavigationButton : ActionButton
         else TextRenderer.DrawText(graphics, Glyph, icon, new Rectangle(UiTheme.Px(this, 19), 0, left, Height), TextColor, flags);
         if (!Compact) TextRenderer.DrawText(graphics, Text, Font, new Rectangle(left, 0, Width - left, Height), TextColor, flags);
         if (!Selected) return;
-        int h = UiTheme.Px(this, 22), w = Math.Max(2, UiTheme.Px(this, 4));
-        using var indicator = UiTheme.Round(new RectangleF(1, (Height - h) / 2F, w, h), w / 2F);
+        int w = Math.Max(2, UiTheme.Px(this, 4));
+        float h = UiTheme.Px(this, 22) * (1 - .5f * Math.Abs(entrance));
+        float y = (Height - h) / 2 - entrance * Height * .28f;
+        using var indicator = UiTheme.Round(new RectangleF(1, y, w, h), w / 2F);
         using var brush = new SolidBrush(UiTheme.Accent);
         graphics.FillPath(brush, indicator);
     }

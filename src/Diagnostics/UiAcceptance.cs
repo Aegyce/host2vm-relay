@@ -259,9 +259,22 @@ internal sealed class UiAcceptance
                 if (!host.IsTransitioning) break;
                 Thread.Sleep(10);
             } while (clock.ElapsedMilliseconds < 1000 && frames.Count < 16);
-            Check(!host.IsTransitioning, "recorded transition finishes without a lingering overlay");
-            for (int i = 0; i < frames.Count; i++) frames[i].Image.Save(Path.Combine(folder, $"page-fade-{i:D2}.png"));
-            stages.Add(new { Stage = "page-fade", Method = "live-timer-window-capture",
+            Check(!host.IsTransitioning, "recorded transition finishes");
+            foreach (var (image, _) in frames)
+            {
+                // The settings page has controls and text across the viewport.
+                // Reject an empty canvas or a washed-out frame, in either theme.
+                int ink = 0;
+                for (int y = 0; y < image.Height; y += 5)
+                for (int x = 0; x < image.Width; x += 5)
+                {
+                    Color pixel = image.GetPixel(x, y);
+                    if (Math.Abs(pixel.G - UiTheme.Ink.G) < 24) ink++;
+                }
+                Check(ink >= 10, "transition frame contains full-contrast content");
+            }
+            for (int i = 0; i < frames.Count; i++) frames[i].Image.Save(Path.Combine(folder, $"page-motion-{i:D2}.png"));
+            stages.Add(new { Stage = "page-motion", Method = "live-timer-window-capture",
                 FrameTimesMilliseconds = frames.Select(frame => frame.Milliseconds).ToArray() });
         }
         finally { foreach (var frame in frames) frame.Image.Dispose(); }

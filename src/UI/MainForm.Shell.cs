@@ -6,7 +6,7 @@ public sealed partial class MainForm
     private TableLayoutPanel? shellBody, sidebar, contentArea;
     private FlowLayoutPanel? navigation;
     private NavigationButton? aboutButton;
-    private Label? pageTitle;
+    private PageHeading? pageTitle;
     private bool changingShell;
     private bool shellLayoutReady;
     private int SidebarWidth => CompactNavigation ? 86 : 222;
@@ -73,11 +73,43 @@ public sealed partial class MainForm
         shellBody.Controls.Add(sidebar, 0, 0);
         shellBody.Controls.Add(contentArea, 1, 0);
         Controls.Add(shellBody);
+        pages.PrepareMotion += StartPageMotion;
         pages.Selecting += (_, _) => RefreshNavigation();
         SizeChanged += (_, _) => UpdateShellLayout();
         navigation.ClientSizeChanged += (_, _) => FitNavigation();
         navigation.Parent!.ClientSizeChanged += (_, _) => FitNavigation();
         HandleCreated += (_, _) => UiTheme.ApplyCaption(this);
+    }
+    private void StartPageMotion(int direction, List<PageHeading> headings)
+    {
+        int index = pages.SelectedIndex;
+        var motion = pages.Motion;
+        var viewport = pages.RectangleToScreen(pages.ClientRectangle);
+        if (pageTitle!.Visible) motion.Add(pageTitle, 9);
+        int row = -1, lastTop = int.MinValue;
+        foreach (var heading in headings)
+        {
+            if (!heading.Visible || !heading.IsHandleCreated) continue;
+            var bounds = heading.RectangleToScreen(heading.ClientRectangle);
+            if (!viewport.IntersectsWith(bounds)) continue;
+            if (bounds.Top != lastTop) { row++; lastTop = bounds.Top; }
+            switch (index)
+            {
+                case OverviewPage: motion.Add(heading, row == 0 ? 14 : 9, Math.Min(row, 3) * 18); break;
+                case ConnectionPage: motion.Add(heading, 6); break;
+                case RulesPage: motion.Add(heading, row == 0 ? 10 : 5); break;
+                case ClashPage:
+                    if (settings.Standalone) motion.Add(heading, row == 0 ? 10 : 6);
+                    else motion.Add(heading, 12, Math.Min(row, 3) * 24);
+                    break;
+                case LogPage: if (row == 0) motion.Add(heading, 6); break;
+                case SettingsPage: motion.Add(heading, 8, row == 0 ? 0 : 30); break;
+                case AboutPageIndex: if (row == 0) motion.Add(heading, 14); break;
+            }
+        }
+        if (index == AboutPageIndex)
+            motion.Detail = remaining => { logo.Inset = remaining; logo.Invalidate(); };
+        motion.Start(navigationButtons[index], direction);
     }
     private void UpdateFeedbackVisibility() =>
         feed.Visible = feed.Text.Length != 0 && (pages.SelectedIndex != OverviewPage || feed.Text != overviewDetail.Text);

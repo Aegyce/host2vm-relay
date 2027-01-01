@@ -92,7 +92,8 @@ public sealed partial class MainForm
             if (control is CardPanel or Label)
             {
                 pagePaints[control] = 0;
-                control.Paint += (_, _) => pagePaints[control]++;
+                if (control is PageHeading heading) heading.Painted += () => pagePaints[control]++;
+                else control.Paint += (_, _) => pagePaints[control]++;
             }
             foreach (Control child in control.Controls) TrackPaints(child);
         }
@@ -367,25 +368,24 @@ public sealed partial class MainForm
         SelectPage(ConnectionPage); UiAcceptance.Settle(this);
         string savedHost = host.Text;
         host.Text = "animation-input-preserved";
-        var cover = pages.Controls.OfType<PageFade>().Single();
-        SelectPage(SettingsPage); UiAcceptance.Settle(this); // Warm up settings layout first.
+        SelectPage(SettingsPage); UiAcceptance.Settle(this);
+        var heading = pages.Pages[ConnectionPage].Controls.Find("pageScroll", true).Single()
+            .Controls[0].Controls.OfType<CardPanel>().First().Controls.OfType<PageHeading>().First();
+        var offsets = new HashSet<int>();
+        void ObserveHeading() => offsets.Add(heading.Offset);
+        heading.Painted += ObserveHeading;
         SelectPage(ConnectionPage);
-        if (PageFade.AnimationAllowed)
-        {
-            if (cover.SkippedSlowCapture)
-            {
-                audit.Check(!cover.Visible && !pages.IsTransitioning && host.Visible,
-                    "an over-budget capture leaves the new page accessible without a cover");
-                // Test the renderer separately when the real navigation deliberately
-                // skipped animation. Keep the regular 80 ms cap on every page switch.
-                cover.Start(pages.Pages[ConnectionPage], captureBudgetMs: 1000);
-            }
-            audit.Check(pages.IsTransitioning, "captured page starts a short fade");
-            UiAcceptance.Settle(this);
-            audit.Check(cover.PaintCount >= 2, "fade paints multiple progressive frames");
-        }
-        else audit.Check(!pages.IsTransitioning, "system reduced-motion or high-contrast preference skips fading");
-        audit.Check(!pages.IsTransitioning && !cover.Visible, "fade releases its cover after completion");
+        var bounds = host.RectangleToScreen(host.ClientRectangle);
+        bool animate = PageMotion.AnimationAllowed;
+        audit.Check(pages.IsTransitioning == animate, "transition respects system motion and contrast preferences");
+        audit.Check(host.Visible && heading.Visible && pages.Controls.Count == pages.PageCount,
+            "the live destination is visible immediately without an overlay");
+        UiAcceptance.Settle(this);
+        heading.Painted -= ObserveHeading;
+        if (animate) audit.Check(offsets.Count >= 2, "the live heading paints multiple positions");
+        audit.Check(!pages.IsTransitioning && heading.Offset == 0 && navigationButtons[ConnectionPage].Entrance == 0,
+            "the heading and navigation marker settle in place");
+        audit.Check(host.RectangleToScreen(host.ClientRectangle) == bounds, "the SSH editor stays at its click position");
         SelectPage(SettingsPage);
         audit.RecordPageTransition(pages);
         for (int i = 0; i < 10; i++) SelectPage(i % pages.PageCount);
@@ -394,10 +394,8 @@ public sealed partial class MainForm
             "rapid navigation keeps only the latest destination");
         audit.Check(host.Text == "animation-input-preserved", "animation preserves live input controls");
         SelectPage(SettingsPage);
-        var input = Message.Create(pages.Pages[SettingsPage].Handle, 0x100 /* WM_KEYDOWN */, new IntPtr((int)Keys.Tab), IntPtr.Zero);
-        audit.Check(!cover.PreFilterMessage(ref input) && !pages.IsTransitioning,
-            "input dismisses the cover without consuming the first keystroke");
         SelectPage(ConnectionPage);
+        audit.Check(host.Focus() && host.Focused, "the first focus request reaches the live SSH editor during motion");
         Size previous = pages.Size;
         pages.Size = new Size(previous.Width - 1, previous.Height);
         audit.Check(!pages.IsTransitioning, "resizing cancels a stale animation frame");

@@ -8,7 +8,8 @@ namespace Host2VMRelay;
 internal sealed class PageHost : Panel
 {
     private readonly List<Panel> pages = new();
-    private readonly PageFade fade = new();
+    internal PageMotion Motion { get; } = new();
+    public event Action<int, List<PageHeading>>? PrepareMotion;
     private int selectedIndex = -1;
     public IReadOnlyList<Panel> Pages => pages;
     public int PageCount => pages.Count;
@@ -17,12 +18,13 @@ internal sealed class PageHost : Panel
 
     // Showing a parent raises visibility changes throughout its subtree. Batch
     // auto-size calculations from the innermost tables out to the page.
-    private void ShowPage(Panel page)
+    private void ShowPage(Panel page, List<PageHeading>? headings)
     {
         var tables = new List<TableLayoutPanel>();
         void Suspend(Control control)
         {
             if (control is TableLayoutPanel table) { tables.Add(table); table.SuspendLayout(); }
+            if (control is PageHeading heading) headings?.Add(heading);
             if (!control.HasChildren) return;
             foreach (Control child in control.Controls) Suspend(child);
         }
@@ -42,7 +44,6 @@ internal sealed class PageHost : Panel
     {
         Dock = DockStyle.Fill; Margin = Padding.Empty;
         BackColor = UiTheme.Canvas; TabStop = false;
-        Controls.Add(fade);
     }
 
     public void AddPage(Panel page)
@@ -59,35 +60,46 @@ internal sealed class PageHost : Panel
         {
             if (value < 0 || value >= pages.Count) throw new ArgumentOutOfRangeException(nameof(value));
             if (value == selectedIndex) return;
-            bool animate = selectedIndex >= 0 && Visible && IsHandleCreated && PageFade.AnimationAllowed;
+            var headings = selectedIndex >= 0 && Visible && IsHandleCreated && PageMotion.AnimationAllowed
+                ? new List<PageHeading>() : null;
             int direction = Math.Sign(value - selectedIndex);
-            fade.Stop();
+            Motion.Stop();
             SuspendLayout();
             try
             {
-                if (selectedIndex >= 0) pages[selectedIndex].Hide();
+                var previous = selectedIndex >= 0 ? pages[selectedIndex] : null;
                 selectedIndex = value;
                 // Set the title and footer before sizing the destination.
                 Selecting?.Invoke(this, EventArgs.Empty);
-                ShowPage(pages[value]);
+                // Keep the previous page in front while the new HWNDs are
+                // created and measured. Never expose an empty host.
+                pages[value].SendToBack();
+                ShowPage(pages[value], headings);
+                previous?.Hide();
             }
             finally { ResumeLayout(true); }
             SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
-            if (animate) fade.Start(pages[value], direction);
+            if (headings != null && selectedIndex == value) PrepareMotion?.Invoke(direction, headings);
         }
     }
 
-    internal bool IsTransitioning => fade.IsRunning;
+    internal bool IsTransitioning => Motion.IsRunning;
 
     protected override void OnVisibleChanged(EventArgs e)
     {
-        if (!Visible) fade.Stop();
+        if (!Visible) Motion.Stop();
         base.OnVisibleChanged(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) Motion.Dispose();
+        base.Dispose(disposing);
     }
 
     protected override void OnSizeChanged(EventArgs e)
     {
-        fade.Stop();
+        Motion.Stop();
         base.OnSizeChanged(e);
     }
 }

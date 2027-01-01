@@ -43,7 +43,7 @@ internal sealed partial class SlimScrollHost : Panel
         }
         idle.Tick += (_, _) =>
         {
-            opacity = PageFade.AnimationAllowed ? Math.Max(0, opacity - 24) : 0;
+            opacity = PageMotion.AnimationAllowed ? Math.Max(0, opacity - 24) : 0;
             if (opacity == 0) { idle.Stop(); showing = false; }
             else idle.Interval = 20;
             Invalidate();
