@@ -150,7 +150,13 @@ public sealed partial class MainForm
         {
             form.Visible = entry;
             removal.Visible = removing;
-            heading.Enabled = tools.Enabled = table.Enabled = footer.Enabled = !entry && !removing;
+            // Keep headings and empty-state text in the current palette. Disabling
+            // their parent would let Windows paint them black on dark surfaces.
+            bool browsing = !entry && !removing;
+            help.Enabled = batch.Enabled = add.Enabled = list.Enabled = browsing;
+            tools.Visible = footer.Visible = browsing;
+            table.Visible = browsing || list.Items.Count > 0;
+            if (!browsing && guide.Visible) { guide.Visible = false; help.Text = help.AccessibleName = "说明"; }
         }
         void BeginEdit(bool create)
         {

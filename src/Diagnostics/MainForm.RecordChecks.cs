@@ -24,6 +24,9 @@ public sealed partial class MainForm
         Click("cancelRule");
         ruleText.Text = "# preserved\r\napp.example.com\r\n10.0.0.0/8";
         Click("addRule");
+        audit.Check(!Get<Label>("ruleSummary").Visible && !rows.Enabled
+            && page.Controls.Find("addRule", true).Single().Parent!.Controls.OfType<Label>().Single().Enabled,
+            "editing keeps the heading readable and hides unrelated actions");
         input.Text = "APP.EXAMPLE.COM"; Click("applyRule");
         audit.Check(input.Visible && rows.Items.Count == 2, "normalized duplicates remain in the edit form");
         input.Text = "192.0.2.8"; Click("applyRule");
