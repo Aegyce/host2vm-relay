@@ -241,43 +241,70 @@ internal sealed class UiAcceptance
 
     internal void RecordPageTransition(PageHost host)
     {
-        var frames = new List<(Bitmap Image, long Milliseconds)>();
+        var layer = host.Motion.Layer!;
+        var pane = host.Parent!;
+        var frames = new List<(Bitmap Image, long Milliseconds, float Progress)>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        void Capture()
+        {
+            if (layer.Active && frames.Count > 0 && layer.Progress - frames[^1].Progress < .19f) return;
+            var bitmap = new Bitmap(pane.Width, pane.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+            using var graphics = Graphics.FromImage(bitmap);
+            if (layer.Active) layer.Composite(graphics);
+            else
+            {
+                var dc = graphics.GetHdc();
+                try { Check(PrintWindow(pane.Handle, dc, 1), "final page captures successfully"); }
+                finally { graphics.ReleaseHdc(dc); }
+            }
+            frames.Add((bitmap, clock.ElapsedMilliseconds, layer.Active ? layer.Progress : 1));
+        }
         try
         {
-            do
+            bool animate = layer.Active;
+            layer.Presented += Capture;
+            while (host.IsTransitioning && clock.ElapsedMilliseconds < 1500)
             {
                 Application.DoEvents();
-                var bitmap = new Bitmap(host.Width, host.Height);
-                using (var graphics = Graphics.FromImage(bitmap))
-                {
-                    var dc = graphics.GetHdc();
-                    try { Check(PrintWindow(host.Handle, dc, 1), "transition frame captures successfully"); }
-                    finally { graphics.ReleaseHdc(dc); }
-                }
-                frames.Add((bitmap, clock.ElapsedMilliseconds));
-                if (!host.IsTransitioning) break;
-                Thread.Sleep(10);
-            } while (clock.ElapsedMilliseconds < 1000 && frames.Count < 16);
-            Check(!host.IsTransitioning, "recorded transition finishes");
-            foreach (var (image, _) in frames)
+                Thread.Sleep(1);
+            }
+            layer.Presented -= Capture;
+            Check(!host.IsTransitioning && !layer.Active, "recorded transition finishes");
+            Capture();
+            if (animate)
             {
-                // The settings page has controls and text across the viewport.
-                // Reject an empty canvas or a washed-out frame, in either theme.
-                int ink = 0;
-                for (int y = 0; y < image.Height; y += 5)
-                for (int x = 0; x < image.Width; x += 5)
+                Check(frames.Any(f => f.Progress > 0 && f.Progress < 1), "recording includes an intermediate composite");
+                var start = frames[0].Image;
+                var end = frames[^1].Image;
+                bool blended = false;
+                foreach (var (image, _, progress) in frames.Where(f => f.Progress > 0 && f.Progress < 1))
                 {
-                    Color pixel = image.GetPixel(x, y);
-                    if (Math.Abs(pixel.G - UiTheme.Ink.G) < 24) ink++;
+                    int changed = 0, remaining = 0;
+                    for (int y = image.Height / 4; y < image.Height; y += 9)
+                    for (int x = 0; x < image.Width; x += 9)
+                    {
+                        int tone = image.GetPixel(x, y).G;
+                        if (Math.Abs(tone - start.GetPixel(x, y).G) > 8) changed++;
+                        if (Math.Abs(tone - end.GetPixel(x, y).G) > 8) remaining++;
+                    }
+                    if (changed > 20 && remaining > 20) { blended = true; break; }
                 }
-                Check(ink >= 10, "transition frame contains full-contrast content");
+                Check(blended, "the page body changes between the initial and final frames");
+            }
+            foreach (var (image, _, _) in frames)
+            {
+                int ink = 0;
+                for (int y = image.Height / 4; y < image.Height; y += 6)
+                for (int x = 0; x < image.Width; x += 6)
+                    if (Math.Abs(image.GetPixel(x, y).G - UiTheme.Canvas.G) > 72) ink++;
+                Check(ink >= 10, "the body below the heading stays visible throughout the transition");
             }
             for (int i = 0; i < frames.Count; i++) frames[i].Image.Save(Path.Combine(folder, $"page-motion-{i:D2}.png"));
-            stages.Add(new { Stage = "page-motion", Method = "live-timer-window-capture",
-                FrameTimesMilliseconds = frames.Select(frame => frame.Milliseconds).ToArray() });
+            stages.Add(new { Stage = "page-motion", Method = "full-pane-composite",
+                FrameTimesMilliseconds = frames.Select(frame => frame.Milliseconds).ToArray(),
+                Progress = frames.Select(frame => frame.Progress).ToArray() });
         }
-        finally { foreach (var frame in frames) frame.Image.Dispose(); }
+        finally { layer.Presented -= Capture; foreach (var frame in frames) frame.Image.Dispose(); }
     }
     public void InspectTrayMenu(Form owner, bool dark)
     {

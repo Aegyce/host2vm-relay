@@ -1,15 +1,17 @@
-# Host2VMRelay v1.3
+# Host2VMRelay v1.4
 
 ## English
 
-- The current page stays visible until the next page is ready. Text is clear from the first frame. Fields and buttons stay in place.
-- Overview titles slide in by row. Clash setup titles appear in order. Rule and log rows stay still. Settings animates only the visible section headings. Windows reduced motion and high contrast turn off these effects.
+- The whole page now slides gently into view and fades in. Rules and Logs move a little less to keep rows easy to follow.
+- If you switch pages again, the transition continues from the current frame. Click, type or scroll to use the new page immediately.
+- Returning to a page takes less work because the app reuses its layout until the content, window size or display scale changes.
 
 Upgrading interrupts active connections. The portable ZIP includes .NET. The installer requires the .NET 8 Desktop Runtime.
 
 ## 简体中文
 
-- 切页时保留原页面，等新页面排好后直接显示。文字从第一帧起就清晰可读，输入框和按钮始终留在原位。
-- 概览按卡片行显示标题，Clash 接入按步骤显示标题。规则和日志列表保持静止，设置页只移动可见的分组标题。关闭 Windows 动画或启用高对比度后，切页立即完成。
+- 切页时，标题、卡片、列表和底部操作栏一起轻移并淡入。规则和日志页的移动幅度更小。
+- 连续点击侧栏时，从当前画面平滑切到最后选中的页面。点击、输入或滚动会立即结束过渡，无需等待。
+- 再次打开页面时，沿用上次的布局，减少重复计算。调整窗口大小或更改显示缩放后会重新布局。
 
 升级会中断当前连接。便携版自带 .NET，安装版需要 .NET 8 桌面运行时。

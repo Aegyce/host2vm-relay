@@ -28,6 +28,13 @@ internal static class UiTheme
     }
     private static Color Tone(int light, int dark, Color contrast) =>
         SystemInformation.HighContrast ? contrast : Color.FromArgb(unchecked((int)0xff000000) | (Dark ? dark : light));
+    internal static Color Blend(Color from, Color to, float t)
+    {
+        if (t <= 0) return from;
+        if (t >= 1) return to;
+        int Channel(int a, int b) => (int)MathF.Round(a + (b - a) * t);
+        return Color.FromArgb(Channel(from.R, to.R), Channel(from.G, to.G), Channel(from.B, to.B));
+    }
     public static Color Canvas => Tone(0xf5f7fb, 0x1e1f26, SystemColors.Window);
     public static Color Sidebar => Tone(0xeceff7, 0x2c2e3a, SystemColors.Window);
     public static Color Surface => Tone(0xffffff, 0x272934, SystemColors.Window);
@@ -312,12 +319,13 @@ internal class ActionButton : Button
 internal sealed class NavigationButton : ActionButton
 {
     private bool selected;
-    private float entrance;
-    internal float Entrance
+    private float highlight;
+    internal float Highlight
     {
-        get => entrance;
-        set { entrance = value; Invalidate(); }
+        get => highlight;
+        set { if (highlight != value) { highlight = value; Invalidate(); } }
     }
+
     public int PageIndex { get; init; }
     public bool Selected
     {
@@ -345,9 +353,9 @@ internal sealed class NavigationButton : ActionButton
         return new Size(Compact ? UiTheme.Px(this, 34) : text.Width + UiTheme.Px(this, 72),
             Math.Max(MinimumSize.Height, text.Height + Padding.Vertical));
     }
-    protected override Color FillColor => Selected ? UiTheme.Selection : Hot ? UiTheme.Hover : UiTheme.Sidebar;
+    protected override Color FillColor => UiTheme.Blend(Hot ? UiTheme.Hover : UiTheme.Sidebar, UiTheme.Selection, highlight);
     protected override Color BorderColor => FillColor;
-    protected override Color TextColor => Selected && !UiTheme.Dark ? UiTheme.Accent : UiTheme.Ink;
+    protected override Color TextColor => UiTheme.Dark ? UiTheme.Ink : UiTheme.Blend(UiTheme.Ink, UiTheme.Accent, highlight);
     protected override void PaintCaption(Graphics graphics)
     {
         int left = UiTheme.Px(this, 60);
@@ -356,12 +364,11 @@ internal sealed class NavigationButton : ActionButton
         if (Compact) TextRenderer.DrawText(graphics, Glyph, icon, ClientRectangle, TextColor, flags | TextFormatFlags.HorizontalCenter);
         else TextRenderer.DrawText(graphics, Glyph, icon, new Rectangle(UiTheme.Px(this, 19), 0, left, Height), TextColor, flags);
         if (!Compact) TextRenderer.DrawText(graphics, Text, Font, new Rectangle(left, 0, Width - left, Height), TextColor, flags);
-        if (!Selected) return;
+        if (highlight == 0) return;
         int w = Math.Max(2, UiTheme.Px(this, 4));
-        float h = UiTheme.Px(this, 22) * (1 - .5f * Math.Abs(entrance));
-        float y = (Height - h) / 2 - entrance * Height * .28f;
-        using var indicator = UiTheme.Round(new RectangleF(1, y, w, h), w / 2F);
-        using var brush = new SolidBrush(UiTheme.Accent);
+        float h = UiTheme.Px(this, 22) * (.62f + .38f * highlight);
+        using var indicator = UiTheme.Round(new RectangleF(1, (Height - h) / 2, w, h), w / 2F);
+        using var brush = new SolidBrush(Color.FromArgb((int)(255 * highlight), UiTheme.Accent));
         graphics.FillPath(brush, indicator);
     }
 }

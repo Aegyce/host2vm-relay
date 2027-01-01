@@ -37,7 +37,7 @@ internal sealed partial class SlimScrollHost : Panel
         if (view is ScrollEditor text) text.Scrolled += (_, _) => Reveal();
         if (view is ScrollableControl panel)
         {
-            panel.Layout += (_, _) => { Invalidate(); QueueFit(); };
+            panel.Layout += (_, _) => { InvalidateBars(); QueueFit(); };
             panel.Scroll += (_, _) => Reveal();
             panel.MouseWheel += (_, _) => Reveal();
         }
@@ -46,7 +46,7 @@ internal sealed partial class SlimScrollHost : Panel
             opacity = PageMotion.AnimationAllowed ? Math.Max(0, opacity - 24) : 0;
             if (opacity == 0) { idle.Stop(); showing = false; }
             else idle.Interval = 20;
-            Invalidate();
+            InvalidateBars();
         };
     }
 
@@ -106,9 +106,16 @@ internal sealed partial class SlimScrollHost : Panel
                 for (int i = 0; i < 4 && view.ClientSize != clip.Size; i++)
                     view.Size = clip.Size + (view.Size - view.ClientSize);
             }
-            Invalidate();
+            InvalidateBars();
         }
         finally { sizing = false; }
+    }
+
+    // A thumb changing opacity should not allocate a viewport-sized back buffer.
+    private void InvalidateBars()
+    {
+        if (clip.Right < Width) Invalidate(new Rectangle(clip.Right, 0, Width - clip.Right, Height));
+        if (editor && clip.Bottom < Height) Invalidate(new Rectangle(0, clip.Bottom, Width, Height - clip.Bottom));
     }
 
     private void Reveal()
@@ -119,7 +126,7 @@ internal sealed partial class SlimScrollHost : Panel
         idle.Stop();
         idle.Interval = 1000;
         idle.Start();
-        Invalidate();
+        InvalidateBars();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -188,7 +195,7 @@ internal sealed partial class SlimScrollHost : Panel
     {
         base.OnMouseLeave(e);
         hover = Axis.None;
-        Invalidate();
+        InvalidateBars();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -215,7 +222,7 @@ internal sealed partial class SlimScrollHost : Panel
     {
         base.OnMouseMove(e);
         var hit = Hit(e.Location);
-        if (hover != hit) { hover = hit; Invalidate(); }
+        if (hover != hit) { hover = hit; InvalidateBars(); }
         if (drag == Axis.None) return;
         var info = Read(drag);
         int travel = Thumb(drag, info).travel;
@@ -227,7 +234,7 @@ internal sealed partial class SlimScrollHost : Panel
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
-        if (!Capture) { drag = Axis.None; Invalidate(); }
+        if (!Capture) { drag = Axis.None; InvalidateBars(); }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)

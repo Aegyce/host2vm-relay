@@ -21,11 +21,13 @@ The overview opens first. Its shortcuts lead to virtual machine configuration, r
 
 `PageHost` owns persistent page panels and switches their visibility in one layout transaction. The shell owns navigation labels and shortcuts. No hidden native tab header or `TCM_ADJUSTRECT` override is involved. Pages retain input and scroll position when hidden.
 
-The old page stays in front while the next page lays out behind it. The new page is fully opaque as soon as it appears. The sidebar marker and visible headings ease into place over about 190 ms. A single UI timer requests updates roughly 30 times per second. The elapsed time determines each position, so late frames do not queue up.
+After the main window opens, it prepares one page at a time behind the active page. Preparation pauses during transitions and while the window is hidden or minimized. Returning to a page reuses its layout unless its size, DPI or hidden content changed. Text, inputs and list rows stay in place. The old page remains in front while the destination is arranged.
 
-Overview headings move by row, Clash steps in sequence, and standalone status cards together. SSH fields, toolbar buttons, rule rows and logs remain stationary. Settings animates visible section headings. About adds a small zoom to the app icon. Wrapped headings stay still. New navigation, resizing, hiding or closing stops the previous motion. Windows reduced motion and high contrast disable transitions. The app does not capture page images or intercept input for transitions.
+For 220 ms, the entire right pane moves a short distance and fades in over the previous page. The title, cards, lists and action bar share one clock with the navigation highlight. Tables move less than forms. `PageTransition` draws from two temporary buffers of the application's own content. It releases them when the effect ends. A second click starts from the current frame. The first input goes to the live controls and ends the overlay.
 
-`PageScrollPanel` delegates scrolling and clipping to Windows. After visibility, scroll or size changes, it queues one invalidation of the complete child hierarchy. Multiple events share a pending callback; there is no redraw timer or synchronous `Refresh`/`DoEvents` inside layout. Rounded controls own their local painting only. Avoid manual content offsets and page-wide compositing styles that interfere with native input windows.
+Resize, hide and close cancel motion. The timer stops between transitions. Windows reduced motion and high contrast disable animation. Panes larger than 8,388,608 pixels skip the overlay to limit memory use.
+
+`PageScrollPanel` delegates scrolling and clipping to Windows. After visibility, scroll or size changes, it queues one invalidation of the complete child hierarchy. Multiple events share a pending callback. There is no redraw timer or synchronous `Refresh`/`DoEvents` inside layout. Rounded controls own their local painting only. Avoid manual content offsets and page-wide compositing styles that interfere with native input windows.
 
 Virtual machine configuration groups identity and tunnel preferences. Private-key fields appear only for key authentication. UDP is a separately selectable capability; connection state distinguishes partial availability and host fallback.
 

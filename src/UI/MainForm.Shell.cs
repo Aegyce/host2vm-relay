@@ -71,45 +71,24 @@ public sealed partial class MainForm
         feed.TextChanged += (_, _) => UpdateFeedbackVisibility();
         contentArea.Controls.Add(feed, 0, 2);
         shellBody.Controls.Add(sidebar, 0, 0);
-        shellBody.Controls.Add(contentArea, 1, 0);
+        var viewport = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = UiTheme.Canvas };
+        viewport.Controls.Add(contentArea);
+        var transition = new PageTransition(contentArea);
+        viewport.Controls.Add(transition);
+        pages.Motion.Layer = transition;
+        shellBody.Controls.Add(viewport, 1, 0);
         Controls.Add(shellBody);
-        pages.PrepareMotion += StartPageMotion;
+        pages.Leaving += (from, to) =>
+        {
+            int lift = to is RulesPage or LogPage ? 10 : to is OverviewPage or AboutPageIndex ? 18 : 14;
+            transition.Hold(Math.Sign(to - from) * UiTheme.Px(this, lift));
+        };
+        pages.PrepareMotion += () => pages.Motion.Start(navigationButtons);
         pages.Selecting += (_, _) => RefreshNavigation();
         SizeChanged += (_, _) => UpdateShellLayout();
         navigation.ClientSizeChanged += (_, _) => FitNavigation();
         navigation.Parent!.ClientSizeChanged += (_, _) => FitNavigation();
         HandleCreated += (_, _) => UiTheme.ApplyCaption(this);
-    }
-    private void StartPageMotion(int direction, List<PageHeading> headings)
-    {
-        int index = pages.SelectedIndex;
-        var motion = pages.Motion;
-        var viewport = pages.RectangleToScreen(pages.ClientRectangle);
-        if (pageTitle!.Visible) motion.Add(pageTitle, 9);
-        int row = -1, lastTop = int.MinValue;
-        foreach (var heading in headings)
-        {
-            if (!heading.Visible || !heading.IsHandleCreated) continue;
-            var bounds = heading.RectangleToScreen(heading.ClientRectangle);
-            if (!viewport.IntersectsWith(bounds)) continue;
-            if (bounds.Top != lastTop) { row++; lastTop = bounds.Top; }
-            switch (index)
-            {
-                case OverviewPage: motion.Add(heading, row == 0 ? 14 : 9, Math.Min(row, 3) * 18); break;
-                case ConnectionPage: motion.Add(heading, 6); break;
-                case RulesPage: motion.Add(heading, row == 0 ? 10 : 5); break;
-                case ClashPage:
-                    if (settings.Standalone) motion.Add(heading, row == 0 ? 10 : 6);
-                    else motion.Add(heading, 12, Math.Min(row, 3) * 24);
-                    break;
-                case LogPage: if (row == 0) motion.Add(heading, 6); break;
-                case SettingsPage: motion.Add(heading, 8, row == 0 ? 0 : 30); break;
-                case AboutPageIndex: if (row == 0) motion.Add(heading, 14); break;
-            }
-        }
-        if (index == AboutPageIndex)
-            motion.Detail = remaining => { logo.Inset = remaining; logo.Invalidate(); };
-        motion.Start(navigationButtons[index], direction);
     }
     private void UpdateFeedbackVisibility() =>
         feed.Visible = feed.Text.Length != 0 && (pages.SelectedIndex != OverviewPage || feed.Text != overviewDetail.Text);
@@ -128,7 +107,11 @@ public sealed partial class MainForm
         pageTitle.Visible = index is not RulesPage and not LogPage;
         UpdateFeedbackVisibility();
         if (index == OverviewPage) RefreshOverview();
-        foreach (var button in navigationButtons) button.Selected = button.PageIndex == index;
+        foreach (var button in navigationButtons)
+        {
+            button.Selected = button.PageIndex == index;
+            if (!pages.AnimateSelection) button.Highlight = button.Selected ? 1 : 0;
+        }
         if (navigationButtons[index].Parent == navigation) navigation!.ScrollControlIntoView(navigationButtons[index]);
     }
     private void FitNavigation()

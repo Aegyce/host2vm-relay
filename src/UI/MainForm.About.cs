@@ -6,18 +6,6 @@ namespace Host2VMRelay;
 public sealed partial class MainForm
 {
     private int aboutReturnPage;
-    private readonly AboutLogo logo = new();
-    private sealed class AboutLogo : PictureBox
-    {
-        internal float Inset { get; set; }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            if (Inset == 0 || Image == null) { base.OnPaint(e); return; }
-            float inset = Width * .09f * Inset;
-            e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-            e.Graphics.DrawImage(Image, inset, inset, Width - 2 * inset, Height - 2 * inset);
-        }
-    }
     private readonly HttpClient updateHttp = ReleaseUpdater.CreateClient();
     private readonly UpdateCache updateCache = new(UpdateCache.DefaultRoot);
     private CancellationTokenSource? updateOperation;
@@ -33,15 +21,13 @@ public sealed partial class MainForm
         var back = UiLayout.Button("← 返回", 110); back.Emphasized = true; back.Name = "backFromAbout";
         back.Click += (_, _) => SelectPage(aboutReturnPage);
         using var appIcon = AppIcon.Load(128);
-        logo.SizeMode = PictureBoxSizeMode.Zoom;
-        logo.Size = UiTheme.Size(68, 68);
-        logo.Image = appIcon.ToBitmap();
-        logo.Margin = UiTheme.Spacing(0, 0, 20, 0);
-        logo.AccessibleName = "Host2VMRelay";
+        var logo = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, Size = UiTheme.Size(68, 68),
+            Image = appIcon.ToBitmap(), Margin = UiTheme.Spacing(0, 0, 20, 0), AccessibleName = "Host2VMRelay" };
         logo.Disposed += (_, _) => logo.Image?.Dispose();
         var identity = UiLayout.Stack();
         UiLayout.Add(identity, UiLayout.Heading("Host2VMRelay", 22));
-        UiLayout.Add(identity, UiLayout.Help("v" + ReleaseUpdater.CurrentVersion.ToString(2) + "  ·  Windows " + RuntimeInformation.ProcessArchitecture));
+        string edition = Application.ProductVersion.Contains("+local.", StringComparison.Ordinal) ? "  ·  本地体验版" : "";
+        UiLayout.Add(identity, UiLayout.Help($"v{ReleaseUpdater.CurrentVersion.ToString(2)}{edition}  ·  Windows {RuntimeInformation.ProcessArchitecture}"));
         var header = UiLayout.Tools(identity, back);
         header.ColumnCount++;
         header.ColumnStyles.Insert(0, new ColumnStyle(SizeType.AutoSize));

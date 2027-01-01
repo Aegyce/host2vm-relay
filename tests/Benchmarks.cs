@@ -26,6 +26,8 @@ public sealed partial class MainForm
                 VerifyStandalone(engine, output);
                 return;
             }
+            if (Environment.GetEnvironmentVariable("H2VM_TEST_LARGE_UI") == "1")
+                new Settings { UiScalePercent = 110, FontSizePoints = 10m }.Save();
             UiTheme.Configure(Settings.Load());
             var launch = Stopwatch.StartNew();
             using var form = new MainForm();
@@ -59,31 +61,49 @@ public sealed partial class MainForm
     void MeasureNavigation(string output, double buildMs, double shownMs)
     {
         timer.Stop();
+        var warm = Stopwatch.StartNew();
         UiAcceptance.Settle(this);
+        while (pages.Preparing && warm.ElapsedMilliseconds < 10000)
+        {
+            MsgWaitForMultipleObjectsEx(0, 0, 100, 0x04ff, 4);
+            Application.DoEvents();
+        }
+        if (pages.Preparing) throw new Exception("Page preparation did not finish");
+        double readyMs = warm.Elapsed.TotalMilliseconds;
         var timings = new List<object>();
         var watch = new Stopwatch();
         var paints = new List<double>();
         var samples = new List<float>();
-        var observed = new HashSet<PageHeading>();
-        pages.PrepareMotion += (_, headings) =>
+        var firstPaint = new Dictionary<Control, double>();
+        int layouts = 0, pagePaints = 0;
+        void Observe(Control root)
         {
-            foreach (var heading in headings.Where(observed.Add))
-                heading.Painted += () =>
-                {
-                    if (!heading.Visible) return;
-                    float position = navigationButtons[pages.SelectedIndex].Entrance;
-                    if (samples.Count != 0 && samples[^1] == position) return;
-                    paints.Add(watch.Elapsed.TotalMilliseconds);
-                    samples.Add(position);
-                };
+            if (root is TableLayoutPanel) root.Layout += (_, _) => layouts++;
+            void Record()
+            {
+                if (!root.Visible || !pages.Pages[pages.SelectedIndex].Contains(root)) return;
+                pagePaints++;
+                firstPaint.TryAdd(root, watch.Elapsed.TotalMilliseconds);
+            }
+            if (root is Label or CardPanel) root.Paint += (_, _) => Record();
+            if (root.HasChildren) foreach (Control child in root.Controls) Observe(child);
+        }
+        Observe(pages);
+        var layer = pages.Motion.Layer!;
+        layer.Presented += () =>
+        {
+            if (samples.Count > 0 && samples[^1] == layer.Progress) return;
+            paints.Add(watch.Elapsed.TotalMilliseconds);
+            samples.Add(layer.Progress);
         };
         for (int round = 0; round < 3; round++)
         foreach (int index in new[] { ConnectionPage, RulesPage, ClashPage, LogPage, SettingsPage, AboutPageIndex, OverviewPage })
         {
-            paints.Clear(); samples.Clear();
+            paints.Clear(); samples.Clear(); firstPaint.Clear(); layouts = pagePaints = 0;
             watch.Restart();
             navigationButtons[index].PerformClick();
             double clickMs = watch.Elapsed.TotalMilliseconds;
+            bool active = layer.Active;
             do
             {
                 Application.DoEvents();
@@ -93,10 +113,11 @@ public sealed partial class MainForm
             } while (watch.ElapsedMilliseconds < 1000);
             if (pages.SelectedIndex != index || pages.IsTransitioning || pages.Pages.Count(p => p.Visible) != 1)
                 throw new Exception("Navigation did not settle");
-            timings.Add(new { round, index, clickMs, totalMs = watch.Elapsed.TotalMilliseconds, frames = paints.Count,
+            timings.Add(new { round, index, clickMs, active, layouts, pagePaints, painted = firstPaint.Count,
+                contentMs = firstPaint.Values.DefaultIfEmpty().Max(), totalMs = watch.Elapsed.TotalMilliseconds, frames = paints.Count,
                 paints = paints.ToArray(), positions = samples.ToArray() });
         }
-        File.WriteAllText(output, JsonSerializer.Serialize(new { Status = "PASS", pages.Size, PageMotion.AnimationAllowed, buildMs, shownMs, timings }));
+        File.WriteAllText(output, JsonSerializer.Serialize(new { Status = "PASS", pages.Size, PageMotion.AnimationAllowed, buildMs, shownMs, readyMs, timings }));
     }
 
     void MeasureDesktop(Dictionary<string, double> results, Dictionary<string, double> allocations)

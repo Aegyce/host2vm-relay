@@ -55,9 +55,16 @@ internal sealed class RecordList : ListBox
     {
         base.OnMouseMove(e);
         int next = IndexFromPoint(e.Location);
-        if (next != hover) { hover = next; Invalidate(); }
+        HoverRow(next);
     }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = -1; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); HoverRow(-1); }
+    private void HoverRow(int next)
+    {
+        if (next == hover) return;
+        if (hover >= 0 && hover < Items.Count) Invalidate(GetItemRectangle(hover));
+        hover = next;
+        if (hover >= 0) Invalidate(GetItemRectangle(hover));
+    }
     protected override void OnDrawItem(DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= Items.Count) return;

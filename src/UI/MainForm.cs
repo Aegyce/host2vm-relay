@@ -141,6 +141,17 @@ public sealed partial class MainForm : Form
         finally { ResumeLayout(true); }
         base.OnLoad(e);
     }
+
+    protected override void OnShown(EventArgs e)
+    {
+        Resize += (_, _) => pages.UpdatePreparation();
+        pages.Prepare(i =>
+        {
+            int titleHeight = pageTitle!.Height + pageTitle.Margin.Vertical;
+            return (pageTitle.Visible ? titleHeight : 0) - (i is RulesPage or LogPage ? 0 : titleHeight);
+        });
+        base.OnShown(e);
+    }
     private void UpdateIcons(int dpi)
     {
         var large = AppIcon.Load(Math.Max(16, 32 * dpi / 96), connectionIconState);

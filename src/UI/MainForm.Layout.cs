@@ -6,7 +6,7 @@ public sealed partial class MainForm
 {
     private TableLayoutPanel PageContent(string title, Control? footer = null)
     {
-        var page = new Panel { Text = title, AccessibleName = title, AccessibleRole = AccessibleRole.Pane,
+        var page = new PageSurface { Text = title, AccessibleName = title, AccessibleRole = AccessibleRole.Pane,
             BackColor = UiTheme.Canvas, Padding = UiTheme.Spacing(0, 0, 6, 2) };
         var stack = UiLayout.Stack(); stack.BackColor = UiTheme.Canvas;
         page.Controls.Add(new SlimScrollHost(new PageScrollPanel(stack) { Name = "pageScroll" }));

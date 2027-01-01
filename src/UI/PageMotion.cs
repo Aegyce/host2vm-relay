@@ -3,68 +3,71 @@ using System.Runtime.InteropServices;
 
 namespace Host2VMRelay;
 
-// Animate only painted details. Editors, rows and hit targets stay in place.
-// The timer runs for six intervals and never queues catch-up paints.
 internal sealed class PageMotion : IDisposable
 {
-    // Two Windows timer ticks at the common 15.6 ms resolution. Keep a single
-    // periodic timer instead of repeatedly arming one-shot timers.
-    internal const int FrameMs = 31;
-    internal const int DurationMs = FrameMs * 6;
-    private readonly System.Windows.Forms.Timer timer = new() { Interval = FrameMs };
+    private const int DurationMs = 220;
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 15 };
     private readonly Stopwatch clock = new();
-    private readonly List<(PageHeading Heading, int Distance, int Delay)> headings = new();
-    private NavigationButton? selected;
-    private int direction;
-    internal Action<float>? Detail { get; set; }
-    internal bool IsRunning => selected != null;
+    private int generation;
+    internal PageTransition? Layer { get; set; }
+    private readonly List<(NavigationButton Button, float From, float To)> highlights = new();
+    internal bool IsRunning => timer.Enabled;
 
     internal static bool AnimationAllowed => !SystemInformation.HighContrast &&
         SystemParametersInfo(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, out bool enabled, 0) && enabled;
 
     public PageMotion() => timer.Tick += (_, _) =>
     {
+        if (!clock.IsRunning) return;
         double ms = clock.Elapsed.TotalMilliseconds;
-        if (ms >= DurationMs - 5) { Stop(); return; }
-        Draw(ms);
+        if (ms >= DurationMs) Stop();
+        else Draw(ms);
     };
 
-    internal void Add(PageHeading heading, int distance, int delay = 0)
+    internal void Start(List<NavigationButton> buttons)
     {
-        // Wrapped and tightly fitted headings stay still throughout.
-        int pixels = UiTheme.Px(heading, distance);
-        if (heading.Width >= heading.GetPreferredSize(Size.Empty).Width + pixels)
-            headings.Add((heading, pixels, delay));
-    }
-
-    internal void Start(NavigationButton button, int sign)
-    {
-        selected = button;
-        direction = sign;
+        foreach (var button in buttons)
+        {
+            float target = button.Selected ? 1 : 0;
+            if (button.Highlight != target) highlights.Add((button, button.Highlight, target));
+        }
         Draw(0);
-        clock.Restart();
         timer.Start();
+        if (Layer?.Active != true) { clock.Start(); return; }
+        // Paint the newly arranged pane once after navigation unwinds.
+        // Ignore requests superseded by a faster click or a resize.
+        int id = ++generation;
+        Layer.BeginInvoke(() =>
+        {
+            if (!IsRunning || id != generation) return;
+            Layer.Prepare();
+            if (IsRunning && id == generation) clock.Start();
+        });
     }
 
     private void Draw(double ms)
     {
-        static float Remaining(double t) => (float)Math.Pow(1 - Math.Clamp(t, 0, 1), 1.5);
-        float remaining = Remaining(ms / DurationMs);
-        selected!.Entrance = direction * remaining;
-        Detail?.Invoke(remaining);
-        foreach (var (heading, distance, delay) in headings)
-            heading.Offset = (int)Math.Ceiling(distance * Remaining((ms - delay) / (DurationMs - delay)));
+        static float Ease(double t)
+        {
+            float x = (float)Math.Clamp(t, 0, 1);
+            return x * x * (3 - 2 * x);
+        }
+        float progress = Ease(ms / DurationMs);
+        foreach (var (button, from, to) in highlights)
+            button.Highlight = from + (to - from) * progress;
+        Layer?.Advance((float)(ms / DurationMs));
     }
 
-    internal void Stop()
+    internal void Stop(bool settle = true)
     {
-        if (selected == null) return;
+        if (settle) Layer?.Clear();
+        if (!IsRunning) return;
+        generation++;
         timer.Stop();
         clock.Reset();
-        Draw(DurationMs);
-        Detail = null;
-        selected = null;
-        headings.Clear();
+        // A new selection starts at the colours that were actually visible.
+        if (settle) Draw(DurationMs);
+        highlights.Clear();
     }
 
     public void Dispose() { Stop(); timer.Dispose(); }
@@ -75,24 +78,7 @@ internal sealed class PageMotion : IDisposable
         [MarshalAs(UnmanagedType.Bool)] out bool value, uint flags);
 }
 
-// Shift the text inside its existing bounds, never the layout or a native HWND.
 internal sealed class PageHeading : Label
 {
-    private int offset;
-    internal int Offset
-    {
-        get => offset;
-        set { if (offset != value) { offset = value; Invalidate(); } }
-    }
-
-    internal event Action? Painted;
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        if (offset == 0 || Width <= offset)
-            base.OnPaint(e);
-        else
-            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(offset, 0, Width - offset, Height),
-                ForeColor, TextFormatFlags.HidePrefix | TextFormatFlags.TextBoxControl);
-        Painted?.Invoke();
-    }
+    public PageHeading() => DoubleBuffered = true;
 }

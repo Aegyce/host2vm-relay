@@ -92,8 +92,7 @@ public sealed partial class MainForm
             if (control is CardPanel or Label)
             {
                 pagePaints[control] = 0;
-                if (control is PageHeading heading) heading.Painted += () => pagePaints[control]++;
-                else control.Paint += (_, _) => pagePaints[control]++;
+                control.Paint += (_, _) => pagePaints[control]++;
             }
             foreach (Control child in control.Controls) TrackPaints(child);
         }
@@ -371,30 +370,47 @@ public sealed partial class MainForm
         SelectPage(SettingsPage); UiAcceptance.Settle(this);
         var heading = pages.Pages[ConnectionPage].Controls.Find("pageScroll", true).Single()
             .Controls[0].Controls.OfType<CardPanel>().First().Controls.OfType<PageHeading>().First();
-        var offsets = new HashSet<int>();
-        void ObserveHeading() => offsets.Add(heading.Offset);
-        heading.Painted += ObserveHeading;
+        var layer = pages.Motion.Layer!;
+        var progress = new List<float>();
+        void ObserveFrame() => progress.Add(layer.Progress);
+        layer.Presented += ObserveFrame;
         SelectPage(ConnectionPage);
         var bounds = host.RectangleToScreen(host.ClientRectangle);
         bool animate = PageMotion.AnimationAllowed;
         audit.Check(pages.IsTransitioning == animate, "transition respects system motion and contrast preferences");
-        audit.Check(host.Visible && heading.Visible && pages.Controls.Count == pages.PageCount,
-            "the live destination is visible immediately without an overlay");
+        audit.Check(host.Visible && heading.Visible && layer.Active == animate,
+            "the live editor is present beneath the whole-pane transition");
+        if (animate) audit.Check(layer.Bounds == contentArea!.Bounds && layer.Height > pages.Height,
+            "the transition covers the title, content and bottom actions");
         UiAcceptance.Settle(this);
-        heading.Painted -= ObserveHeading;
-        if (animate) audit.Check(offsets.Count >= 2, "the live heading paints multiple positions");
-        audit.Check(!pages.IsTransitioning && heading.Offset == 0 && navigationButtons[ConnectionPage].Entrance == 0,
+        layer.Presented -= ObserveFrame;
+        if (animate) audit.Check(progress.Any(a => a > 0 && a < 1) && progress.SequenceEqual(progress.Order()),
+            "the whole pane blends progressively without jumping back");
+        audit.Check(!layer.Active && !pages.IsTransitioning && heading.ForeColor == UiTheme.Ink && navigationButtons[ConnectionPage].Highlight == 1,
             "the heading and navigation marker settle in place");
         audit.Check(host.RectangleToScreen(host.ClientRectangle) == bounds, "the SSH editor stays at its click position");
         SelectPage(SettingsPage);
         audit.RecordPageTransition(pages);
+        SelectPage(ConnectionPage);
+        var before = navigationButtons.Select(b => b.Highlight).ToArray();
+        SelectPage(SettingsPage);
+        if (animate) audit.Check(navigationButtons.Select(b => b.Highlight).SequenceEqual(before),
+            "an interrupted transition keeps the current navigation colours");
         for (int i = 0; i < 10; i++) SelectPage(i % pages.PageCount);
         SelectPage(ConnectionPage); UiAcceptance.Settle(this);
         audit.Check(pages.SelectedIndex == ConnectionPage && pages.Pages.Count(page => page.Visible) == 1,
             "rapid navigation keeps only the latest destination");
+        audit.Check(navigationButtons.All(b => b.Highlight == (b.Selected ? 1 : 0)),
+            "only the final destination stays highlighted");
         audit.Check(host.Text == "animation-input-preserved", "animation preserves live input controls");
         SelectPage(SettingsPage);
         SelectPage(ConnectionPage);
+        var wheel = Message.Create(host.Handle, 0x20A, 0, 0);
+        audit.Check(!layer.PreFilterMessage(ref wheel) && !layer.Active, "wheel input reveals the page and reaches the scroll handler");
+        SelectPage(SettingsPage);
+        SelectPage(ConnectionPage);
+        var key = Message.Create(host.Handle, 0x100, (nint)Keys.Tab, 0);
+        audit.Check(!layer.PreFilterMessage(ref key) && !layer.Active, "first keystroke reveals the live destination without swallowing input");
         audit.Check(host.Focus() && host.Focused, "the first focus request reaches the live SSH editor during motion");
         Size previous = pages.Size;
         pages.Size = new Size(previous.Width - 1, previous.Height);
@@ -403,6 +419,13 @@ public sealed partial class MainForm
         SelectPage(SettingsPage); pages.Hide();
         audit.Check(!pages.IsTransitioning, "hiding the window cancels the transition");
         pages.Show(); SelectPage(ConnectionPage); UiAcceptance.Settle(this);
+        int savedAuth = auth.SelectedIndex;
+        SelectPage(SettingsPage);
+        auth.SelectedIndex = 1;
+        SelectPage(ConnectionPage); UiAcceptance.Settle(this);
+        audit.Check(keyPath.Visible && keyPath.IsHandleCreated && keyPath.Width > 0 && keyPath.Height > 0,
+            "hidden credential changes invalidate the cached layout and create the editor");
+        auth.SelectedIndex = savedAuth;
         host.Text = savedHost;
     }
 }

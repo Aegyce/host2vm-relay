@@ -184,7 +184,7 @@ public sealed partial class MainForm
             bool visible = Visible && pages.Visible && pages.SelectedIndex == LogPage && WindowState != FormWindowState.Minimized;
             if (logTimer.Enabled == visible) return;
             logTimer.Enabled = visible;
-            if (visible && !pauseLogDisplay) refreshLog();
+            if (visible && !pauseLogDisplay && revision != journal.Revision) refreshLog();
         }
         pages.SelectedIndexChanged += SyncTimer;
         pages.VisibleChanged += SyncTimer;
